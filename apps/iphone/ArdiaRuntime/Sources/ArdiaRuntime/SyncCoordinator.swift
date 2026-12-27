@@ -182,8 +182,8 @@ public final class SyncCoordinator {
     return adoptExpo(replacing: pairing)
   }
 
-  private func migrateLegacy() throws -> LegacySyncPairing.Outcome {
-    try LegacySyncPairing.migrate(directory: paths.sync, defaultDeviceName: defaultDeviceName) { deviceId throws(KeychainProblem) in
+  private func migrateLegacy(replacing current: SyncPairing? = nil) throws -> LegacySyncPairing.Outcome {
+    try LegacySyncPairing.migrate(directory: paths.sync, defaultDeviceName: defaultDeviceName, replacing: current) { deviceId throws(KeychainProblem) in
       try secrets.items.read(.expoSyncEntropy(deviceId: deviceId))
     }
   }
@@ -215,7 +215,7 @@ public final class SyncCoordinator {
   private func adoptExpo(replacing current: SyncPairing) -> SyncPairing? {
     let outcome: LegacySyncPairing.Outcome
     do {
-      outcome = try migrateLegacy()
+      outcome = try migrateLegacy(replacing: current)
     } catch {
       logUnread(error)
       return current
@@ -233,7 +233,6 @@ public final class SyncCoordinator {
       }
       return adopted
     case .lost(let lost) where lost.contains(current.deviceId):
-      try? SyncStopping.ghost(current.ghosts, directory: paths.sync)
       pairingStore.remove()
       health = .pairingLost
       return nil

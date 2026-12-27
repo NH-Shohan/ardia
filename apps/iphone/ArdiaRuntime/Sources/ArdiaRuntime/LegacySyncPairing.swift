@@ -38,6 +38,7 @@ nonisolated public enum LegacySyncPairing {
   public static func migrate(
     directory: URL,
     defaultDeviceName: String,
+    replacing current: SyncPairing? = nil,
     readEntropy: (String) throws(KeychainProblem) -> Data,
     resolveFolder: (Data) -> URL? = SyncPairing.resolveBookmark
   ) throws -> Outcome {
@@ -48,18 +49,18 @@ nonisolated public enum LegacySyncPairing {
     guard meta.enabled == true else { return stopping(meta, expo: data, directory: directory, defaultDeviceName: defaultDeviceName, resolveFolder: resolveFolder) }
     guard let deviceId = meta.deviceId, isDeviceId(deviceId) else { return .nothing }
     let ghosts = [meta.retiringDeviceId].compactMap(\.self).filter { isDeviceId($0) && $0 != deviceId }
-    guard meta.outOfSync != true else { return lose([deviceId] + ghosts, expo: data, directory: directory) }
+    guard meta.outOfSync != true else { return lose([deviceId] + ghosts, replacing: current, expo: data, directory: directory) }
     let entropy: Data
     do {
       entropy = try readEntropy(deviceId)
     } catch .missing {
-      return lose([deviceId] + ghosts, expo: data, directory: directory)
+      return lose([deviceId] + ghosts, replacing: current, expo: data, directory: directory)
     } catch {
       return .later
     }
     guard entropy.count == 32,
       let pairing = makePairing(deviceId, meta: meta, ghosts: ghosts, expo: data, defaultDeviceName: defaultDeviceName, resolveFolder: resolveFolder)
-    else { return lose([deviceId] + ghosts, expo: data, directory: directory) }
+    else { return lose([deviceId] + ghosts, replacing: current, expo: data, directory: directory) }
     do {
       try SyncPairingStore(directory: directory).save(pairing)
     } catch {
@@ -133,9 +134,18 @@ nonisolated public enum LegacySyncPairing {
       && id.unicodeScalars.allSatisfy { ("a"..."z").contains($0) || ("A"..."Z").contains($0) || ("0"..."9").contains($0) || $0 == "-" || $0 == "_" }
   }
 
-  private static func lose(_ deviceIds: [String], expo: Data, directory: URL) -> Outcome {
-    guard let known = try? retiring(directory: directory) else { return .lost(retiring: deviceIds) }
-    let all = SyncStopping.unique(deviceIds + known, excluding: nil)
+  private static func lose(_ deviceIds: [String], replacing current: SyncPairing?, expo: Data, directory: URL) -> Outcome {
+    let known = try? retiring(directory: directory)
+    var all = SyncStopping.unique(deviceIds + (known ?? []), excluding: nil)
+    if let current, all.contains(current.deviceId) {
+      do {
+        try SyncStopping.ghost(current.ghosts, directory: directory)
+      } catch {
+        guard known != nil else { return .later }
+        all = SyncStopping.unique(all + current.ghosts, excluding: nil)
+      }
+    }
+    guard known != nil else { return .lost(retiring: deviceIds) }
     do {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       try JSONEncoder().encode(RetireList(deviceIds: all.reversed()))

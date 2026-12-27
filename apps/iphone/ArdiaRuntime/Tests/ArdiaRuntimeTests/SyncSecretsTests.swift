@@ -546,6 +546,42 @@ struct SyncSecretsTests {
     await runtime.close()
   }
 
+  @Test("Losing the pairing keeps retired Expo ids when both stopping files are unavailable")
+  func lostPairingKeepsRetiredIds() async throws {
+    let scratch = try Scratch()
+    defer { scratch.remove() }
+    let (runtime, _) = await scratch.openRuntime()
+    let directory = scratch.paths.sync
+    let expo = directory.appending(path: LegacySyncPairing.expoFile)
+    _ = try pair(scratch)
+    try Data(#"{"enabled":true,"deviceId":"oldexpo","outOfSync":true}"#.utf8).write(to: expo)
+    try items.write(entropy, to: .expoSyncEntropy(deviceId: device))
+    let working = SyncCoordinator(runtime: runtime, paths: scratch.paths, deviceName: "iPhone", secrets: secrets)
+    await working.start()
+    #expect(working.pairing?.deviceId == device)
+    try await working.session?.retire()
+    try Data(#"{"enabled":true,"deviceId":"\#(device)","outOfSync":true}"#.utf8).write(to: expo)
+    for name in SyncStopping.files {
+      try FileManager.default.createDirectory(at: directory.appending(path: name), withIntermediateDirectories: false)
+    }
+    let retire = directory.appending(path: LegacySyncPairing.retireFile)
+    try FileManager.default.createDirectory(at: retire, withIntermediateDirectories: false)
+    let blocked = SyncCoordinator(runtime: runtime, paths: scratch.paths, deviceName: "iPhone", secrets: secrets)
+    await blocked.start()
+    #expect(blocked.pairing == nil)
+    #expect(try SyncPairingStore(directory: directory).load()?.ghosts == ["oldexpo"])
+    try FileManager.default.removeItem(at: retire)
+    for _ in 0..<2 {
+      let relaunched = SyncCoordinator(runtime: runtime, paths: scratch.paths, deviceName: "iPhone", secrets: secrets)
+      await relaunched.start()
+      #expect(relaunched.pairing == nil)
+      #expect(relaunched.health == .pairingLost)
+      #expect(try SyncPairingStore(directory: directory).load() == nil)
+      #expect(try LegacySyncPairing.retiring(directory: directory) == [device, "oldexpo"])
+    }
+    await runtime.close()
+  }
+
   func startHeldBeforeItsSession(_ scratch: Scratch) async throws -> (CoreRuntime, SyncCoordinator, Task<Void, Never>) {
     _ = try pair(scratch)
     try syncPrepareFresh(store: ProtectedLocalStore(directory: scratch.paths.sync), deviceId: device, ghosts: [])
