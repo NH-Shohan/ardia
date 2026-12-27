@@ -510,12 +510,12 @@ struct SyncSecretsTests {
   }
 
   @Test("Sync that is turned off stays off at the next launch when an old Expo pairing was lost", arguments: ["kept", "kept earlier", "paired again"])
-  func lostExpoDeviceJoinsPairing(route: String) async throws {
+  func stopAfterLostExpoDevice(route: String) async throws {
     let scratch = try Scratch()
     defer { scratch.remove() }
     let (runtime, _) = await scratch.openRuntime()
     let old = "phoneoldexpo00000000000000"
-    let ghosts = route == "paired again" ? [old] : [old, "phoneearlier00000000000000"]
+    let ghosts = route == "paired again" ? [] : ["phoneearlier00000000000000"]
     let directory = scratch.paths.sync
     let expoFile = directory.appending(path: LegacySyncPairing.expoFile)
     let working = try writeExpo(scratch)
@@ -528,7 +528,7 @@ struct SyncSecretsTests {
       try working.write(to: expoFile)
     } else {
       var pairing = try pair(scratch)
-      pairing.ghosts = Array(ghosts.dropFirst())
+      pairing.ghosts = ghosts
       if route == "kept earlier" { pairing.expoSeen = try LegacySyncPairing.expoStamp(directory: directory) }
       try SyncPairingStore(directory: directory).save(pairing)
     }
@@ -536,13 +536,14 @@ struct SyncSecretsTests {
     await sync.start()
     #expect(sync.pairing?.deviceId == device)
     #expect(try SyncPairingStore(directory: directory).load()?.ghosts == ghosts)
-    #expect(!FileManager.default.fileExists(atPath: directory.appending(path: LegacySyncPairing.retireFile).path(percentEncoded: false)))
+    #expect(try LegacySyncPairing.retiring(directory: directory) == [old])
     #expect(await sync.stop())
-    #expect(SyncStopping.load(directory: directory)?.ghosts == ghosts)
+    #expect((SyncStopping.load(directory: directory)?.ghosts ?? []) == ghosts)
     let relaunched = SyncCoordinator(runtime: runtime, paths: scratch.paths, deviceName: "iPhone", secrets: secrets)
     await relaunched.start()
     #expect(relaunched.pairing == nil)
     #expect(relaunched.health == .off)
+    #expect(try LegacySyncPairing.retiring(directory: directory) == [old])
     await runtime.close()
   }
 
@@ -564,13 +565,12 @@ struct SyncSecretsTests {
     for name in SyncStopping.files {
       try FileManager.default.createDirectory(at: directory.appending(path: name), withIntermediateDirectories: false)
     }
-    let retire = directory.appending(path: LegacySyncPairing.retireFile)
-    try FileManager.default.createDirectory(at: retire, withIntermediateDirectories: false)
+    try setReadable(false, LegacySyncPairing.retireFile, scratch)
     let blocked = SyncCoordinator(runtime: runtime, paths: scratch.paths, deviceName: "iPhone", secrets: secrets)
     await blocked.start()
     #expect(blocked.pairing == nil)
-    #expect(try SyncPairingStore(directory: directory).load()?.ghosts == ["oldexpo"])
-    try FileManager.default.removeItem(at: retire)
+    try setReadable(true, LegacySyncPairing.retireFile, scratch)
+    #expect(try LegacySyncPairing.retiring(directory: directory) == ["oldexpo"])
     for _ in 0..<2 {
       let relaunched = SyncCoordinator(runtime: runtime, paths: scratch.paths, deviceName: "iPhone", secrets: secrets)
       await relaunched.start()

@@ -142,7 +142,8 @@ public final class SyncCoordinator {
 
   private func loadPairing() -> SyncPairing? {
     do {
-      let pairing = try readPairing().map { takingRetireList($0) }
+      let pairing = try readPairing()
+      if pairing != nil { try? LegacySyncPairing.markRecovered(directory: paths.sync) }
       pairingUnread = false
       return pairing
     } catch {
@@ -151,19 +152,6 @@ public final class SyncCoordinator {
       health = .off
       return nil
     }
-  }
-
-  private func takingRetireList(_ pairing: SyncPairing) -> SyncPairing {
-    guard let retiring = try? LegacySyncPairing.retiring(directory: paths.sync), !retiring.isEmpty else { return pairing }
-    var updated = pairing
-    updated.ghosts = SyncStopping.unique(retiring + pairing.ghosts, excluding: pairing.deviceId)
-    do {
-      try pairingStore.save(updated)
-    } catch {
-      return pairing
-    }
-    LegacySyncPairing.clearRetiring(directory: paths.sync)
-    return updated
   }
 
   private func logUnread(_ error: any Error) {
@@ -182,8 +170,8 @@ public final class SyncCoordinator {
     return adoptExpo(replacing: pairing)
   }
 
-  private func migrateLegacy(replacing current: SyncPairing? = nil) throws -> LegacySyncPairing.Outcome {
-    try LegacySyncPairing.migrate(directory: paths.sync, defaultDeviceName: defaultDeviceName, replacing: current) { deviceId throws(KeychainProblem) in
+  private func migrateLegacy() throws -> LegacySyncPairing.Outcome {
+    try LegacySyncPairing.migrate(directory: paths.sync, defaultDeviceName: defaultDeviceName) { deviceId throws(KeychainProblem) in
       try secrets.items.read(.expoSyncEntropy(deviceId: deviceId))
     }
   }
@@ -199,7 +187,7 @@ public final class SyncCoordinator {
     case .stopping:
       health = .off
     case .nothing:
-      health = try LegacySyncPairing.retiring(directory: paths.sync).isEmpty ? .off : .pairingLost
+      health = try LegacySyncPairing.retireList(directory: paths.sync).needsReconnect ? .pairingLost : .off
     }
     return nil
   }
@@ -215,7 +203,7 @@ public final class SyncCoordinator {
   private func adoptExpo(replacing current: SyncPairing) -> SyncPairing? {
     let outcome: LegacySyncPairing.Outcome
     do {
-      outcome = try migrateLegacy(replacing: current)
+      outcome = try migrateLegacy()
     } catch {
       logUnread(error)
       return current
@@ -947,6 +935,7 @@ public final class SyncCoordinator {
     guard !isStopping else { return false }
     if let pairing {
       do { try SyncStopping.record(pairing, directory: paths.sync) } catch { return false }
+      try? LegacySyncPairing.markRecovered(directory: paths.sync)
     }
     stopGeneration += 1
     connecting?.cancel()
