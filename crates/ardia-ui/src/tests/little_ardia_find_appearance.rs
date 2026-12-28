@@ -2,8 +2,9 @@ use ardia_state::Action;
 use ardia_state::settings::SettingsPatch;
 use ardia_theme::FieldSurface;
 use ardia_theme::theme_file::{base_theme_here, parse_theme_file};
-use gpui::{Hsla, TestAppContext, VisualTestContext, WindowAppearance, WindowHandle};
+use gpui::{TestAppContext, VisualTestContext, WindowAppearance, WindowHandle};
 
+use super::command_bar_theme::{hex, same};
 use super::little_ardia_counts::little_ardia;
 use super::support::{OpenWindow, chord};
 use crate::UiHost as _;
@@ -12,27 +13,13 @@ use crate::host_data::HostTopics;
 use crate::little_ardia::LittleArdiaWindowView;
 use crate::mock::MockUiHost;
 use crate::primitives::text_input::InputStyle;
-use crate::primitives::theme_bridge::hsla;
 
 const THEME_TEXT: &str = "#FF8800";
 const THEME_PLACEHOLDER: &str = "#00AAFF";
 
-fn same(a: Hsla, b: Hsla) -> bool {
-    let a = gpui::Rgba::from(a);
-    let b = gpui::Rgba::from(b);
-    [a.r - b.r, a.g - b.g, a.b - b.b, a.a - b.a]
-        .iter()
-        .all(|d| d.abs() < 0.01)
-}
-
-fn hex(text: &str) -> Hsla {
-    hsla(ardia_theme::RgbaColor::hex(
-        u32::from_str_radix(text.trim_start_matches('#'), 16).expect("hex"),
-    ))
-}
-
-fn dark_little_ardia_with_find_open(
+fn dark_little_ardia(
     cx: &mut TestAppContext,
+    keys: &str,
 ) -> (
     std::sync::Arc<MockUiHost>,
     WindowHandle<LittleArdiaWindowView>,
@@ -46,7 +33,7 @@ fn dark_little_ardia_with_find_open(
     let visual = VisualTestContext::from_window(handle.into(), cx);
     visual.simulate_appearance_change(WindowAppearance::Dark);
     visual.run_until_parked();
-    cx.simulate_keystrokes(handle.into(), &chord("cmd-f"));
+    cx.simulate_keystrokes(handle.into(), &chord(keys));
     cx.run_until_parked();
     (host, handle)
 }
@@ -75,7 +62,7 @@ fn find_inks(
 
 #[gpui::test]
 fn an_open_little_ardia_find_field_follows_an_appearance_change(cx: &mut TestAppContext) {
-    let (_host, handle) = dark_little_ardia_with_find_open(cx);
+    let (_host, handle) = dark_little_ardia(cx, "cmd-f");
     let (dark, shown, wanted) = find_inks(&handle, cx);
     assert!(dark, "the window looks dark");
     assert_eq!(
@@ -107,7 +94,7 @@ fn an_open_little_ardia_find_field_follows_an_appearance_change(cx: &mut TestApp
 
 #[gpui::test]
 fn an_open_little_ardia_find_field_follows_a_theme_file_change(cx: &mut TestAppContext) {
-    let (host, handle) = dark_little_ardia_with_find_open(cx);
+    let (host, handle) = dark_little_ardia(cx, "cmd-f");
     let (_, shown, before) = find_inks(&handle, cx);
     assert_eq!(shown, [before, before]);
     assert!(
@@ -138,4 +125,23 @@ fn an_open_little_ardia_find_field_follows_a_theme_file_change(cx: &mut TestAppC
             style.placeholder
         );
     }
+}
+
+#[gpui::test]
+fn an_open_little_ardia_command_bar_follows_an_appearance_change(cx: &mut TestAppContext) {
+    let (_host, handle) = dark_little_ardia(cx, "cmd-l");
+    let visual = VisualTestContext::from_window(handle.into(), cx);
+    visual.simulate_appearance_change(WindowAppearance::Light);
+    visual.run_until_parked();
+
+    handle.read_view(cx, |view, app| {
+        assert!(view.panel.is_open(), "the command bar is open");
+        assert!(!view.look.dark, "the look follows the light appearance");
+        let shown = view.panel.input.read(app).style();
+        let wanted = crate::omnibox::view::field_style(&view.look, view.panel.variant);
+        assert_eq!(
+            [shown.text, shown.placeholder],
+            [wanted.text, wanted.placeholder]
+        );
+    });
 }

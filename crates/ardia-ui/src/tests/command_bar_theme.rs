@@ -150,7 +150,7 @@ fn fill_of(browser: &Browser, cx: &mut TestAppContext, selector: &'static str) -
     maybe_fill_of(browser, cx, selector).unwrap_or_else(|| panic!("{selector} paints a fill"))
 }
 
-fn same(a: Hsla, b: Hsla) -> bool {
+pub(super) fn same(a: Hsla, b: Hsla) -> bool {
     let a = gpui::Rgba::from(a);
     let b = gpui::Rgba::from(b);
     [a.r - b.r, a.g - b.g, a.b - b.b, a.a - b.a]
@@ -158,7 +158,7 @@ fn same(a: Hsla, b: Hsla) -> bool {
         .all(|d| d.abs() < 0.01)
 }
 
-fn hex(text: &str) -> Hsla {
+pub(super) fn hex(text: &str) -> Hsla {
     hsla(RgbaColor::hex(
         u32::from_str_radix(text.trim_start_matches('#'), 16).expect("hex"),
     ))
