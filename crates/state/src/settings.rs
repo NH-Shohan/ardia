@@ -386,6 +386,7 @@ settings! {
     app_links_first: "appLinksFirst" => bool = false, any, true;
     new_tab_opens: "newTabOpens" => NewTabOpens = NewTabOpens::Page, any, true;
     new_tab_url: "newTabUrl" => String = String::new(), any, true;
+    reuse_empty_new_tab: "reuseEmptyNewTab" => bool = false, any, true;
     warn_before_closing_last_tab: "warnBeforeClosingLastTab" => bool = true, any, true;
     after_closing_tab: "afterClosingTab" => AfterClosingTab = AfterClosingTab::PreviouslyActive, any, true;
     tab_switcher_order: "tabSwitcherOrder" => TabSwitcherOrder = TabSwitcherOrder::Recent, any, true;
@@ -851,7 +852,7 @@ mod tests {
         keys.dedup();
         assert_eq!(keys.len(), SETTINGS.len());
         assert_eq!(Settings::from_value(Some(&Value::Object(fields))), defaults);
-        assert_eq!(SETTINGS.len(), 166);
+        assert_eq!(SETTINGS.len(), 167);
         assert_eq!(SETTINGS.iter().filter(|s| !s.config_file).count(), 19);
     }
 

@@ -151,6 +151,7 @@ mod profile_wheel;
 mod readable_address;
 mod reduced_motion;
 mod report_sheet;
+mod reuse_new_tab;
 mod root_frames;
 mod row_double_click_targets;
 mod search_bar_own_shortcut;
