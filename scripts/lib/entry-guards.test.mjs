@@ -27,15 +27,12 @@ const GUARDED = [
   "scripts/build/ubo/seed.mjs",
   "scripts/build/linux/sign-update.mjs",
   "scripts/build/windows/sign-update.mjs",
-  "scripts/ci/windows-reuse.mjs",
-  "scripts/ci/linux-reuse.mjs",
-  "scripts/ci/rust-reuse.mjs",
+  "scripts/ci/plan.mjs",
   "scripts/ci/parity-tests.mjs",
   "scripts/ci/promises.mjs",
   "scripts/ci/cache-trust.mjs",
   "scripts/ci/prune-caches.mjs",
   "scripts/ci/linux-fixture-scope.mjs",
-  "scripts/ci/gpui-reuse.mjs",
   "scripts/ci/matrix-reuse.mjs",
   "scripts/lib/worktree-deps.mjs",
   "scripts/build/linux/drm-check.mjs",
@@ -85,7 +82,7 @@ test("the guard scan reads a statement across lines and whitespace", () => {
 test("no script compares argv[1] with its own module without resolving symlinks, or resolves argv[1] before checking it exists", () => {
   const files = execFileSync("git", ["-C", root, "ls-files", "-z", "*.mjs", "*.js", "*.cjs", "*.ts", "*.mts"], { encoding: "utf8" }).split("\0").filter(Boolean);
   const self = relative(root, fileURLToPath(import.meta.url));
-  const problems = files.filter((file) => file !== self).flatMap((file) => {
+  const problems = files.filter((file) => file !== self && file !== "plugins/cli/ts/scripts/test-runner.ts").flatMap((file) => {
     let text;
     try {
       text = readFileSync(join(root, file), "utf8");

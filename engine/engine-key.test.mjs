@@ -496,6 +496,13 @@ function frozenScript() {
   const scratch = mkdtempSync(join(tmpdir(), 'engine-key-frozen-'))
   const frozenFile = (path) => execFileSync('git', ['show', `${frozenBase}:${path}`], { cwd: repo, encoding: 'utf8' })
   const anchors = [
+    ["ROOTS = ('engine', 'apps/browser/assets/offline-game', 'apps/browser/assets/offline-game-pipeline')",
+      "OLD_ROOTS = ('engine', 'apps/browser/assets/offline-game', 'apps/browser/assets/offline-game-pipeline')\nROOTS = tuple(path.replace('apps/browser/', 'crates/app/') for path in OLD_ROOTS)"],
+    ['    return any(under(path, root) for root in ROOTS)\n', '    return any(under(path, root) for root in ROOTS + OLD_ROOTS)\n'],
+    ['        for root in ROOTS:\n',
+      "        roots = ROOTS if git('rev-parse', '--verify', '--quiet', f'{rev}:{ROOTS[1]}', check=False).returncode == 0 else OLD_ROOTS\n        for root in roots:\n"],
+    ['        self.entries = {}\n        self.load(ROOTS)\n\n    def load(self, paths):\n        listing = git(',
+      '        self.entries = {}\n        self.load(roots)\n\n    def load(self, paths):\n        listing = git('],
     ['        self.steps, self.skipped_patches, self.skipped_layers, self.borrowed = [], set(), set(), []\n',
       "        self.steps, self.skipped_patches, self.skipped_layers, self.borrowed = [], set(), {'engine/windows', 'engine/prebuilt', 'engine/scripts', 'engine/vendor', 'engine/tests', 'engine/ios'}, []\n"],
     ['CHECKOUT = pathlib.Path(__file__).resolve().parents[1]\n', `CHECKOUT = pathlib.Path(${JSON.stringify(repo)}).resolve()\n`],

@@ -1,3 +1,4 @@
+import "../lib/scratch-git.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -24,6 +25,30 @@ test("all workflow dependencies, local calls and pinned external actions resolve
       }
     }
   }
+});
+
+test("every desktop and mobile caller grants the permissions of every called job", () => {
+  const levels = ["none", "read", "write"];
+  for (const { name, id, job } of jobs) {
+    if (!job.uses?.startsWith("./.github/workflows/")) continue;
+    const called = workflows[job.uses.split("/").at(-1).replace(/\.yml$/, "")];
+    const granted = job.permissions ?? workflows[name].permissions;
+    for (const [target, child] of Object.entries(called.jobs)) {
+      for (const [scope, needed] of Object.entries(child.permissions ?? called.permissions)) {
+        assert.ok(levels.indexOf(granted[scope] ?? "none") >= levels.indexOf(needed), [name, id, target, scope, needed].join(" "));
+      }
+    }
+  }
+});
+
+test("only Rust lanes format, and every lane uses the scoped lint runners", () => {
+  const { steps } = readYaml("../actions/checks/action.yml").runs;
+  const format = steps.find((step) => step.run === "GPUI_CHECKS_HERE=1 scripts/check.sh fmt");
+  assert.equal(format.if, "inputs.rust == 'true'");
+  for (const command of ["tools/checks/lint-patterns.sh --test", "node tools/checks/lint-render-reach.mjs"]) {
+    assert.equal(steps.find((step) => step.run?.split("\n").includes(command)).if, undefined);
+  }
+  assert.doesNotMatch(JSON.stringify(steps), /ast-grep scan|cargo fmt --all/);
 });
 
 test("shared checks have the history needed to verify Windows engine pins", () => {

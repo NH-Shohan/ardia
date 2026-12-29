@@ -162,6 +162,9 @@ jobs:
       LINUX_RPM_GPG_PRIVATE_KEY: ${{ secrets.LINUX_RPM_GPG_PRIVATE_KEY }}
 
   windows:
+    permissions:
+      actions: read
+      contents: read
     if: inputs.from_run == ''
     needs: generalized-tests
     uses: ./.github/workflows/_os-windows.yml
@@ -262,6 +265,21 @@ jobs:
           run-id: ${{ inputs.from_run || github.run_id }}
           name: windows
           path: dist/${{ inputs.version }}/windows
+      - name: Verify app symbols
+        run: |
+          source scripts/lib/releases.sh
+          for arch in arm64 x86_64; do
+            dist="dist/$VERSION"
+            if [[ "$arch" == x86_64 ]]; then dist+="-x86_64"; fi
+            test -s "$dist/$(app_symbols_name "$VERSION" "$arch")"
+            test -s "$dist/$(app_uuids_name "$VERSION" "$arch")"
+          done
+          cd "dist/$VERSION/windows"
+          for cpu in x64 arm64; do
+            file="Ardia-$VERSION-windows-$cpu-symbols.zip"
+            test -s "$file"
+            sha256sum -c "$file.sha256"
+          done
       - name: Bundle the matching Windows engine source
         run: |-
           ARDIA_BUILD=$(git show "$TAG_SHA:version.env" | sed -n 's/^ARDIA_BUILD=//p')

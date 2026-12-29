@@ -23,10 +23,14 @@ runs:
         npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/ast" @ast-grep/cli@0.51.3
         echo "$RUNNER_TEMP/ast/node_modules/.bin" >> "$GITHUB_PATH"
     - shell: bash
-      name: Format and lint
+      name: Check Rust formatting
+      if: inputs.rust == 'true'
+      run: GPUI_CHECKS_HERE=1 scripts/check.sh fmt
+    - shell: bash
+      name: Lint patterns and render calls
       run: |-
-        cargo fmt --all -- --check
-        ast-grep scan -c .config/sgconfig.yml
+        tools/checks/lint-patterns.sh --test
+        node tools/checks/lint-render-reach.mjs
     - shell: bash
       name: Repository conventions, security boundaries and invariants
       run: |-
@@ -72,7 +76,7 @@ runs:
         scripts/ci/linux-dev-packages.sh --runtime "$RUNNER_TEMP/apt"
         cargo clippy --locked --workspace --all-targets -- -D warnings
         scripts/ci/core-smoke.sh
-        xvfb-run -a dbus-run-session -- cargo test --locked --workspace
+        timeout --verbose -k 30s 40m xvfb-run -a dbus-run-session -- cargo test --locked --workspace
     - name: Windows engine input checks
       shell: bash
       if: inputs.windows == 'true'

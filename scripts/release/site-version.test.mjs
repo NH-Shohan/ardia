@@ -218,17 +218,19 @@ test("GitHub errors warn during discovery but fail an explicit release update", 
   assert.deepEqual(site(), before);
 });
 
-test("one site lock covers pin resolution through deployment on separate runners", () => {
+test("one site lock covers pin resolution through deployment", () => {
   const jobs = (file) => YAML.parse(readFileSync(new URL(`../../.github/workflows/${file}.yml`, import.meta.url), "utf8")).jobs;
   const { build, site } = jobs("deploy");
   assert.deepEqual(site.concurrency, { group: "deploy-site", "cancel-in-progress": false });
-  assert.equal(build.steps.find((step) => step.id === "checkout").with.ref, "${{ github.sha }}");
-  assert.equal(build.outputs.sha, "${{ steps.checkout.outputs.commit }}");
-  assert.equal(site.steps.find((step) => step.uses?.startsWith("actions/checkout@")).with.ref, "${{ needs.build.outputs.sha }}");
-  const steps = build.steps.map((step) => step.run);
-  const resolve = steps.indexOf("node scripts/release/site-version.mjs --published");
-  assert.ok(resolve >= 0 && resolve < steps.indexOf("infra/site/deploy.sh build"));
-  assert.doesNotMatch(JSON.stringify(build), /HEXCLAVE_SECRET_SERVER_KEY/);
-  assert.equal(site.needs, "build");
-  assert.ok(site.steps.some((step) => step.run === "infra/site/deploy.sh deploy"));
+  assert.equal(build, undefined);
+  assert.deepEqual(site.needs, ["changes", "docs"]);
+  const steps = site.steps;
+  const checkout = steps.findIndex((step) => step.uses?.startsWith("actions/checkout@"));
+  assert.equal(steps[checkout].with.ref, "${{ github.sha }}");
+  const resolve = steps.findIndex((step) => step.run === "node scripts/release/site-version.mjs --published");
+  const compile = steps.findIndex((step) => step.run === "infra/site/deploy.sh build");
+  const deploy = steps.findIndex((step) => step.run === "infra/site/deploy.sh deploy");
+  assert.ok(checkout < resolve && resolve < compile && compile < deploy);
+  assert.equal(steps[deploy].env.HEXCLAVE_SECRET_SERVER_KEY, "${{ secrets.HEXCLAVE_SECRET_SERVER_KEY }}");
+  assert.doesNotMatch(JSON.stringify({ ...site, steps: steps.filter((_, index) => index !== deploy) }), /HEXCLAVE_SECRET_SERVER_KEY/);
 });

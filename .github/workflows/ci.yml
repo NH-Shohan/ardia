@@ -121,6 +121,9 @@ jobs:
       arm64: ${{ needs.gate.outputs.arm64 == 'true' }}
 
   windows:
+    permissions:
+      actions: read
+      contents: read
     needs: gate
     if: needs.gate.outputs.run == 'true' && needs.gate.outputs.windows == 'true'
     uses: ./.github/workflows/_os-windows.yml

@@ -237,7 +237,14 @@ def unpack_engine(run, out):
     for old in (engine, opened):
         shutil.rmtree(old, ignore_errors=True)
     with tarfile.open(archive) as packed:
-        packed.extractall(opened, filter="data")
+        if hasattr(tarfile, "data_filter"):
+            packed.extractall(opened, filter="data")
+        else:
+            for member in packed:
+                if not (member.isdir() or member.isfile()) or not (opened / member.name).resolve().is_relative_to(opened.resolve()):
+                    raise Problem(f"unsafe archive entry: {member.name}")
+                member.mode &= 0o755
+                packed.extract(member, opened)
     browsers = [path for path in opened.rglob("chrome") if path.is_file()]
     if len(browsers) != 1:
         raise Problem(f"{archive.name} holds {len(browsers)} browsers, not one")

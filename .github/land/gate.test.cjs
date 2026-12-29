@@ -1774,7 +1774,7 @@ test("snapshot images and Android config XML aren't UI changes, while Android re
   for (const file of ["mobile/shared/android/res-system/xml/backup_rules.xml", "mobile/shared/android/src/main/java/com/ardia/sync/SyncJoin.kt"]) {
     assert.equal(gate.isUiFile(file), false, file);
   }
-  for (const file of ["mobile/shared/android/res-system/layout/widget_mac_tabs_initial.xml", "mobile/shared/android/res-launcher/mipmap-anydpi-v26/ic_launcher.xml", "mobile/shared/android/ardia-design/src/main/java/com/ardia/design/Colors.kt", "mobile/shared/android/ardia-design/src/main/res/values/strings.xml", "mobile/shared/src/materialSchemes.ts"]) {
+  for (const file of ["mobile/shared/android/res-system/layout/widget_mac_tabs_initial.xml", "mobile/shared/android/res-launcher/mipmap-anydpi-v26/ic_launcher.xml", "mobile/shared/android/design/src/main/java/com/ardia/design/Colors.kt", "mobile/shared/android/design/src/main/res/values/strings.xml", "mobile/shared/src/materialSchemes.ts"]) {
     assert.equal(gate.isUiFile(file), true, file);
   }
 });

@@ -1,3 +1,4 @@
+import { workflows } from "../ci/workflows.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -388,39 +389,32 @@ test("--require-ubo-seed refuses a bundle when uBlock Origin could not be prepar
   assert.match(stderr, /uBlock Origin could not be prepared, and --require-ubo-seed needs a seeded content blocker/);
 });
 
-function workflowJob(workflow, name) {
-  const start = workflow.indexOf(`\n  ${name}:\n`);
-  assert.ok(start >= 0, `release.yml has a ${name} job`);
-  const rest = workflow.slice(start + 1);
-  const next = rest.slice(1).search(/\n  [a-z][\w-]*:\n/);
-  return next < 0 ? rest : rest.slice(0, next + 1);
-}
-
-test("macOS release builds bundle the seed the release's own Linux job makes, handed over as an artifact (#13004)", () => {
-  const release = readFileSync(join(root, ".github/workflows/release.yml"), "utf8");
-  const linux = readFileSync(join(root, ".github/workflows/linux.yml"), "utf8");
-  const seeder = workflowJob(release, "ubo-seed");
-  assert.match(seeder, /\n    runs-on: ubuntu-24\.04\n/);
-  assert.match(seeder, /ref: \$\{\{ needs\.preflight\.outputs\.port_sha \}\}/, "the seed is made for the commit the Mac app is built from");
-  const linuxOutDir = /uses: \.\/\.github\/actions\/ubo-seed\n\s+with:\n\s+out_dir: (.*)\n/.exec(linux)[1];
-  assert.match(seeder, new RegExp(`uses: \\./\\.github/actions/ubo\\n\\s+with:\\n\\s+out_dir: ${linuxOutDir.replace(/[$.{}]/g, "\\$&")}\\n`), "the release restores Linux CI's gpui-ubo-v2 entry at the path it was saved from");
-  assert.match(seeder, /if: steps\.seeded\.outputs\.valid != 'true'\n\s+uses: \.\/\.github\/actions\/ubo-seed\n/, "a seed Linux CI already made is never redone");
-  assert.match(seeder, /actions\/upload-artifact@[0-9a-f]{40}\n\s+with:\n\s+name: ubo-seeded\n/);
-  assert.match(seeder, /include-hidden-files: true/, "ubo.sh's .version stamp travels with the seed, so the Mac build keeps it");
-  assert.match(seeder, /gpui-ubo\/ubo\/\.version\n/);
-  for (const name of ["build", "intel-build"]) {
-    const job = workflowJob(release, name);
-    assert.match(job, /\n    needs: \[preflight, ubo-seed\]\n/, name);
-    const order = [
-      /actions\/download-artifact@[0-9a-f]{40}\n\s+with:\n\s+name: ubo-seeded\n\s+path: \$\{\{ runner\.temp \}\}\/ubo-seeded\n/,
-      /- id: gpui-cache\n/,
-      /rm -rf "\$GPUI_TARGET_DIR\/gpui-ubo\/ubo"\n\s+mkdir -p "\$GPUI_TARGET_DIR\/gpui-ubo"\n\s+mv "\$RUNNER_TEMP\/ubo-seeded" "\$GPUI_TARGET_DIR\/gpui-ubo\/ubo"\n\s+node "\$GPUI_TREE\/scripts\/build\/ubo\/seed\.mjs" --check --blocker "\$GPUI_TARGET_DIR\/gpui-ubo\/ubo\/ext"\n/,
-      /- name: Build\n(?:.*\n){1,4}?\s+ARDIA_REQUIRE_UBO_SEED: "1"\n/,
-    ].map((step) => job.search(step));
-    assert.ok(order.every((at) => at >= 0), `${name} downloads, stages, checks and requires the seed: ${order}`);
-    assert.deepEqual([...order].sort((x, y) => x - y), order, `${name} does those in order, before Build`);
-    assert.doesNotMatch(job, /\*release-videos/, `${name} skips release videos since --phase build never reads them`);
-  }
+test("both macOS releases require the Linux seed from the same commit before packaging (#13004)", () => {
+  const { build, "ubo-seed": seed } = workflows["_os-macos"].jobs;
+  assert.equal(seed.if, "inputs.mode == 'release'");
+  assert.equal(seed["runs-on"], "ubuntu-24.04");
+  for (const job of [seed, build]) assert.equal(job.steps.find((step) => step.uses?.startsWith("actions/checkout@")).with.ref, undefined);
+  const out = workflows["_os-linux"].jobs["package-and-sign"].steps.find((step) => step.uses === "./.github/actions/ubo-seed").with.out_dir;
+  assert.equal(seed.steps.find((step) => step.id === "ubo").with.out_dir, out);
+  const compile = seed.steps.find((step) => step.uses === "./.github/actions/ubo-seed");
+  assert.equal(compile.if, "steps.seeded.outputs.valid != 'true'");
+  assert.equal(compile.with.out_dir, out);
+  const upload = seed.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
+  assert.equal(upload.with.name, "ubo-seeded");
+  assert.equal(upload.with["include-hidden-files"], true);
+  assert.deepEqual(upload.with.path.trim().split("\n"), [out + "/ubo/ext/", out + "/ubo/.version"]);
+  assert.equal(build.needs, "ubo-seed");
+  assert.match(build.if, /needs.ubo-seed.result == 'success'/);
+  assert.match(build.strategy.matrix.cpu, /\["arm64", "x64"\]/);
+  const download = build.steps.findIndex((step) => step.with?.name === "ubo-seeded");
+  const bundle = build.steps.findIndex((step) => step.run?.includes("--phase build"));
+  assert.ok(download >= 0 && download < bundle);
+  assert.equal(build.steps[download].with.path, "${{ runner.temp }}/ubo-seeded");
+  assert.equal(build.steps[bundle].env.ARDIA_REQUIRE_UBO_SEED, "1");
+  assert.match(build.steps[bundle].run, /desktop\.sh stage-ubo[\s\S]*release\.sh "\$VERSION" --phase build/);
+  const stage = readFileSync(join(root, "scripts/ci/desktop.sh"), "utf8");
+  assert.match(stage, /stage-ubo\)[\s\S]*GPUI_TARGET_DIR.*gpui-ubo[\s\S]*seed\.mjs --check --blocker "\$RUNNER_TEMP\/ubo-seeded\/ext"[\s\S]*mv "\$RUNNER_TEMP\/ubo-seeded" "\$vendor\/ubo"/);
+  assert.doesNotMatch(JSON.stringify(build), /release-videos/);
 });
 
 function localDependencies(file, text) {
@@ -451,7 +445,7 @@ function localDependencies(file, text) {
 
 function dependencyClosure(entryText) {
   const seen = new Set();
-  const queue = [...localDependencies(".github/workflows/release.yml", entryText)];
+  const queue = [...localDependencies(".github/workflows/_os-macos.yml", entryText)];
   while (queue.length) {
     const file = queue.shift();
     if (seen.has(file)) continue;
@@ -462,15 +456,16 @@ function dependencyClosure(entryText) {
 }
 
 test("the release's ubo-seed job checks out every local file it runs, down to the engine fetch's Python helpers (#13004)", () => {
-  const release = readFileSync(join(root, ".github/workflows/release.yml"), "utf8");
-  const job = workflowJob(release, "ubo-seed");
-  const sparse = /sparse-checkout: \|\n((?:\s{12}\/.*\n)+)/.exec(job)[1].trim().split(/\s+/).map((path) => path.slice(1));
-  const covered = (path) => sparse.some((entry) => (entry.endsWith("/") ? path.startsWith(entry) : path === entry));
+  const workflow = readFileSync(join(root, ".github/workflows/_os-macos.yml"), "utf8");
+  const job = workflow.split("\n  ubo-seed:\n")[1].split("\n  build:\n")[0];
+  const checkout = workflows["_os-macos"].jobs["ubo-seed"].steps.find((step) => step.uses?.startsWith("actions/checkout@"));
+  assert.equal(checkout.with["sparse-checkout"], undefined);
+  const covered = (path) => existsSync(join(root, path));
   const closure = dependencyClosure(job);
   for (const needed of ["scripts/build/linux/runtime_files.py", "scripts/build/linux/glibc_baseline.py", "scripts/build/linux/wayland_dispatch_probe.py", "engine/engine-key.sh", "crates/app/resources/ubo.sh", "scripts/build/ubo/seed.mjs"]) {
     assert.ok(closure.includes(needed), `the dependency walk reaches ${needed}: ${closure.join(", ")}`);
   }
-  assert.deepEqual(closure.filter((path) => !covered(path)), [], "ubo-seed's sparse checkout misses files the job runs");
+  assert.deepEqual(closure.filter((path) => !covered(path)), [], "ubo-seed's checkout misses files the job runs");
 });
 
 test("no workflow or action hands the uBlock Origin seed across operating systems through actions/cache (#13004)", () => {

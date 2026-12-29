@@ -1655,6 +1655,26 @@ esac
         write(self.tmp / "release", "HTTP/2 404 Not Found\r\n\r\n{}")
         self.assertEqual(run(*locked, env=env).stdout, "needed=true\n")
 
+    def test_windows_relocation_keeps_the_existing_seed_but_a_wrong_repo_root_changes_it(self):
+        plan, repo, git = self.seed_repo()
+        with mock.patch.object(plan, "ROOT", repo):
+            current = {name: plan.generation(name) for name in ("linux-x64", "win-x64")}
+            script = repo / "engine/windows/03-helium.py"
+            text = script.read_text()
+            script.write_text(text.replace("HERE.parents[1]", "HERE.parents[2]"))
+            self.assertNotEqual(plan.generation("win-x64"), current["win-x64"])
+            script.write_text(text)
+            for path in plan.WIN_STEP3:
+                file = repo / path
+                file.write_text(file.read_text().replace("engine/windows/", "scripts/windows/engine/")
+                                .replace("HERE.parents[1]", "HERE.parents[2]")
+                                .replace('$AC_WIN_BUILD_DIR/../.."', '$AC_WIN_BUILD_DIR/../../.."'))
+            (repo / "scripts/windows").mkdir(parents=True)
+            git("mv", "engine/windows", "scripts/windows/engine")
+            git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "old layout")
+            for name, generation in current.items():
+                self.assertEqual(plan.generation(name, "HEAD"), generation)
+
     def test_every_seed_only_input_moves_its_generation(self):
         plan, repo, git = self.seed_repo()
         original = plan.ROOT

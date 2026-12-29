@@ -199,7 +199,7 @@ test("only a validated promotion skips the platform builds and uses the source a
   for (const github of [{ actor: "other" }, { triggering_actor: "other" }, { ref: "refs/heads/work" }]) assert.deepEqual(simulate({}, SOURCE, github), []);
   const plan = jobs["generalized-tests"].steps.find((step) => step.id === "plan");
   assert.equal(plan.env.FROM_RUN, "${{ inputs.from_run }}");
-  assert.match(plan.run, /scripts\/release\/promote-source\.sh "\$GITHUB_OUTPUT"/);
+  assert.match(plan.run, /scripts\/release\/promote-source\.sh "\$tmp_out"[\s\S]*target_sha=.*"\$tmp_out"[\s\S]*cat "\$tmp_out" >> "\$GITHUB_OUTPUT"/);
   const downloads = jobs.publish.steps.filter((step) => step.uses?.startsWith("actions/download-artifact@"));
   assert.deepEqual(downloads.map((step) => step.with.name), artifactsRequired);
   for (const step of downloads) {

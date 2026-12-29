@@ -39,7 +39,68 @@ env:
   RELEASE_ENGINE_FLOOR: ${{ inputs.engine_floor }}
 
 jobs:
+  ubo-seed:
+    if: inputs.mode == 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      ENGINE_ARCH: linux-x86_64
+      ARDIACORE_PREBUILT_REPO: ${{ vars.ARDIACORE_PREBUILT_REPO || 'ardia-browser/ardia' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 6
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - id: ubo
+        uses: ./.github/actions/ubo
+        with:
+          out_dir: ${{ runner.temp }}/ubo
+      - id: seeded
+        env:
+          BLOCKER: ${{ runner.temp }}/ubo/ubo/ext
+        run: |
+          if node scripts/build/ubo/seed.mjs --check --blocker "$BLOCKER"; then
+            echo "valid=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+          fi
+      - id: engine
+        if: steps.seeded.outputs.valid != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dir=$(engine/scripts/fetch-engine.sh --arch "$ENGINE_ARCH")
+          [ -n "$dir" ]
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+      - if: steps.seeded.outputs.valid != 'true'
+        uses: ./.github/actions/ubo-seed
+        with:
+          out_dir: ${{ runner.temp }}/ubo
+          chrome: ${{ steps.engine.outputs.dir }}/chrome
+          save: ${{ steps.ubo.outputs.cache_hit != 'true' }}
+      - run: node scripts/build/ubo/seed.mjs --check --blocker "$RUNNER_TEMP/ubo/ubo/ext"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ubo-seeded
+          path: |
+            ${{ runner.temp }}/ubo/ubo/ext/
+            ${{ runner.temp }}/ubo/ubo/.version
+          include-hidden-files: true
+          compression-level: 1
+          retention-days: 1
+          if-no-files-found: error
+
   build:
+    needs: ubo-seed
+    if: "!cancelled() && (inputs.mode == 'ci' || needs.ubo-seed.result == 'success')"
     strategy:
       fail-fast: false
       matrix:
@@ -66,21 +127,32 @@ jobs:
           metal: 'true'
           target: ${{ matrix.cpu == 'x64' && 'x86_64-apple-darwin' || 'aarch64-apple-darwin' }}
       - name: Native tests
+        timeout-minutes: 70
         if: inputs.mode == 'ci'
         run: |-
           node --test engine/tests/invisible-window-pin.test.mjs
           cargo clippy --locked --workspace --all-targets -- -D warnings
           cargo test --workspace --locked
       - name: AppKit keyboard and activation regressions
+        timeout-minutes: 12
         if: inputs.mode == 'ci'
         env:
           ARDIA_REQUIRE_KEYBOARD: '1'
         run: |
           scripts/ci/desktop.sh keyboard
           cargo test --locked -p engine --test appkit_main_thread
+      - if: inputs.mode == 'release'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ubo-seeded
+          path: ${{ runner.temp }}/ubo-seeded
       - name: Unsigned application
+        env:
+          ARDIA_REQUIRE_UBO_SEED: '1'
+          GPUI_TARGET_DIR: ${{ github.workspace }}/target/release-macos
         if: inputs.mode == 'release'
         run: |-
+          scripts/ci/desktop.sh stage-ubo
           scripts/release/release.sh "$VERSION" --phase build
           tar -cf "$RUNNER_TEMP/archive.tar" -C "$DIST" .
       - if: inputs.mode == 'release'
@@ -150,6 +222,9 @@ jobs:
         if: always()
         run: scripts/release/signing.sh cleanup
       - run: |-
+          source scripts/lib/releases.sh
+          test -s "$DIST/$(app_symbols_name "$VERSION")"
+          test -s "$DIST/$(app_uuids_name "$VERSION")"
           mkdir assets
           find "$DIST" -maxdepth 1 -type f ! -name "notarize.zip" -exec mv {} assets/ \;
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -182,6 +257,11 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+      - if: inputs.mode == 'ci'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - name: Install dependencies
+        if: inputs.mode == 'ci'
+        run: pnpm install --frozen-lockfile
       - name: macOS release scripts
         if: inputs.mode == 'ci'
         run: node --test "scripts/release/*.test.mjs"

@@ -73,12 +73,15 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & "$env:RUNNER_TEMP/native_hosts_test.exe"
       - name: Native tests
+        timeout-minutes: 70
         if: inputs.mode == 'ci' && matrix.cpu == 'x64'
         shell: bash
         run: |-
           cargo clippy --workspace --locked --all-targets -- -D warnings
           cargo test --locked --workspace
       - name: Build Windows application
+        env:
+          CARGO_PROFILE_RELEASE_STRIP: none
         shell: bash
         run: |-
           if [[ -n "$VERSION" ]]; then export ARDIA_RELEASE_VERSION="$VERSION"; fi
@@ -87,6 +90,7 @@ jobs:
           cp "target/$TARGET/release/ardia_app_host."{dll,pdb} bins/
       - shell: pwsh
         run: scripts/build/windows/update-verify.ps1 -Cpu $env:CPU -CoreDir . -Out bins
+      - run: node scripts/build/windows/app-symbols.mjs check bins/ardia_app_host.dll bins/ardia_app_host.pdb bins/ardia-update-verify.exe bins/ardia_update_verify.pdb
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: unsigned-windows-${{ matrix.cpu }}
@@ -156,6 +160,30 @@ jobs:
           trap 'rm -f "$key"' EXIT
           printf "%s" "$SIGNING_KEY" > "$key"
           node scripts/build/windows/sign-update.mjs --release-dir windows --version "$VERSION" --key "$key"
+      - name: Verify the signed Windows update and both installers
+        shell: bash
+        run: |
+          windows=windows
+          node --input-type=module - "$windows" "$VERSION" <<'VERIFY'
+            import assert from "node:assert/strict";
+            import { createHash, createPublicKey, verify } from "node:crypto";
+            import { readFileSync, statSync } from "node:fs";
+            import { basename, join } from "node:path";
+            import { openWindowsEnvelope } from "./scripts/build/windows/sign-update.mjs";
+            const [dir, version] = process.argv.slice(2);
+            const pub = createPublicKey(readFileSync("scripts/build/windows/windows-update.pem"));
+            const { signature, manifest } = openWindowsEnvelope(readFileSync(join(dir, "windows-update.feed")));
+            assert.equal(verify(null, manifest, pub, signature), true, "Ed25519 signature invalid");
+            const parsed = JSON.parse(manifest.toString("utf8"));
+            assert.equal(parsed.version, version);
+            for (const cpu of ["x64", "arm64"]) {
+              const entry = parsed[cpu];
+              assert.ok(entry && entry.url && entry.sha256 && entry.bytes > 0, `missing ${cpu}`);
+              const file = join(dir, basename(new URL(entry.url).pathname));
+              assert.equal(statSync(file).size, entry.bytes, `${cpu} size mismatch`);
+              assert.equal(createHash("sha256").update(readFileSync(file)).digest("hex"), entry.sha256, `${cpu} sha256 mismatch`);
+            }
+          VERIFY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: windows
@@ -367,24 +395,24 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - if: inputs.mode == 'ci'
+      - if: inputs.mode == 'ci' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: unsigned-windows-${{ matrix.cpu }}
           path: bins
-      - if: inputs.mode == 'ci'
+      - if: inputs.mode == 'ci' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: ./.github/actions/ubo
         id: ubo
         with:
           out_dir: ${{ runner.temp }}/ubo
-      - if: inputs.mode == 'ci'
+      - if: inputs.mode == 'ci' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: scripts/build/windows/fetch-engine.ps1 -Cpu $env:CPU -Out runtime
       - name: Windows smoke
         shell: pwsh
-        if: inputs.mode == 'ci'
+        if: inputs.mode == 'ci' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         env:
           UBO: ${{ steps.ubo.outputs.ext_dir }}
         run: |-

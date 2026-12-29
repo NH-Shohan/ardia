@@ -32,8 +32,8 @@ class AcceptTest(unittest.TestCase):
         cls._template_root = os.path.join(cls._template_scratch, 'repo')
         shutil.copytree(os.path.join(REPO, 'engine'), os.path.join(cls._template_root, 'engine'), symlinks=True)
         for game in ('offline-game', 'offline-game-pipeline'):
-            shutil.copytree(os.path.join(REPO, 'apps', 'browser', 'assets', game),
-                            os.path.join(cls._template_root, 'apps', 'browser', 'assets', game))
+            shutil.copytree(os.path.join(REPO, 'crates', 'app', 'assets', game),
+                            os.path.join(cls._template_root, 'crates', 'app', 'assets', game))
 
     def _copy_writable(self, rel):
         src = os.path.join(self._template_root, rel)

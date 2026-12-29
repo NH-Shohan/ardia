@@ -50,7 +50,7 @@ runs:
         fi
         found=$(python3 -I engine/scripts/ci/artifact_store.py fetch-index --prefix "$PREFIX" --kind seed-index --dest "$MAC_INDEX" --run "$FROM")
         echo "$found"
-        echo "$found" | grep -qx 'found=true' || { echo "::error::no saved Mac seed for $PREFIX"; exit 1; }
+        grep -qx 'found=true' <<<"$found" || { echo "::error::no saved Mac seed for $PREFIX"; exit 1; }
         mkdir -p "$MAC_PARTS" && cp "$MAC_INDEX/index.json" "$MAC_PARTS/index.json"
         python3 -I engine/scripts/ci/snapshot_index.py check-signature --index "$MAC_PARTS/index.json" --prefix "$PREFIX"
         python3 -I engine/scripts/ci/artifact_store.py fetch-parts --index "$MAC_PARTS/index.json" --parts "$MAC_PARTS"

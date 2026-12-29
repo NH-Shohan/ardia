@@ -185,6 +185,8 @@ jobs:
           name: linux-${{ matrix.cpu }}
           path: linux
       - name: Verify packages, install and smoke test
+        env:
+          RELEASE_MODE: 'true'
         if: inputs.mode == 'release'
         run: |-
           scripts/build/linux/release-assets.sh "$PWD/linux" "$VERSION" --cpu "$CPU"

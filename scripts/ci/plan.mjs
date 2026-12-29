@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 export function plan(files, { full = false, draft = false, main = false } = {}) {
@@ -37,7 +37,7 @@ export function changedFiles(event) {
   return git("diff", "--no-renames", "--name-only", "-z", range, "--").split("\0").filter(Boolean);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
   const labels = event.pull_request?.labels.map(({ name }) => name) ?? [];
   const result = plan(changedFiles(event), {

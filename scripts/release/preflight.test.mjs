@@ -408,17 +408,18 @@ test("release metadata is checked before promotion can select a source commit", 
   const dir = testFolder("ac-preflight-step-");
   mkdirSync(join(dir, "scripts/release"), { recursive: true });
   writeFileSync(join(dir, "node"), '#!/bin/bash\necho "$*"\nexit "$CHECK_RESULT"\n', { mode: 0o755 });
-  writeFileSync(join(dir, "scripts/release/promote-source.sh"), '#!/bin/bash\necho "promote $FROM_RUN $1"\n', { mode: 0o755 });
+  writeFileSync(join(dir, "scripts/release/promote-source.sh"), '#!/bin/bash\necho "promote $FROM_RUN"\necho tag_sha=promoted > "$1"\n', { mode: 0o755 });
+  writeFileSync(join(dir, "gh"), '#!/bin/bash\nexpected=head\nif [[ -n "$FROM_RUN" ]]; then expected=promoted; fi\n[[ "$2" == *"head_sha=$expected&"* ]] || exit 1\nprintf "1\\tcompleted\\tsuccess\\n"\n', { mode: 0o755 });
   for (const dry of [true, false]) {
     for (const from of ["", "42"]) {
       for (const code of [0, 1]) {
         const result = spawnSync("bash", ["-c", preflightStep()], {
           cwd: dir, encoding: "utf8",
-          env: { ...withoutReleaseInputs(process.env), PATH: `${dir}:${process.env.PATH}`, VERSION: "1.2.3", DRY_RUN: String(dry), FROM_RUN: from, GITHUB_OUTPUT: "out", CHECK_RESULT: String(code) },
+          env: { ...withoutReleaseInputs(process.env), PATH: `${dir}:${process.env.PATH}`, VERSION: "1.2.3", DRY_RUN: String(dry), FROM_RUN: from, GITHUB_SHA: "head", GITHUB_REPOSITORY: "example/test", GITHUB_OUTPUT: "out", CHECK_RESULT: String(code) },
         });
         assert.equal(result.status, code, result.stderr);
         const check = `scripts/release/preflight.mjs 1.2.3 --github --mode ${dry ? "dry-run" : "release"}\n`;
-        assert.equal(result.stdout, check + (code === 0 && from ? "promote 42 out\n" : ""));
+        assert.equal(result.stdout, check + (code === 0 && from ? "promote 42\n" : ""));
       }
     }
   }
