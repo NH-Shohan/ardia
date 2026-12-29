@@ -1,0 +1,69 @@
+name: Build and verify CLI
+description: Verify the launcher, Node-API addon, manifest and distributed archives
+inputs:
+  setup-only:
+    description: Install the pinned CLI toolchain without building
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      with:
+        node-version: 24.22.2
+        package-manager-cache: false
+    - name: Install Bun and the JSON Schema validator
+      shell: bash
+      run: |
+        npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/cli-tools" bun@1.4.5 ajv@8.17.1
+        echo "$RUNNER_TEMP/cli-tools/node_modules/.bin" >> "$GITHUB_PATH"
+    - shell: bash
+      working-directory: plugins/cli/ts
+      run: |
+        test "$(bun --version)" = 1.4.5
+        bun install --frozen-lockfile --ignore-scripts
+    - name: Native launcher, addon and standalone archives
+      if: inputs.setup-only != 'true'
+      shell: bash
+      run: |
+        plugins/cli/build.sh "$RUNNER_TEMP/archives"
+        node --test plugins/cli/main/test/*.test.mjs
+        cd "$RUNNER_TEMP/archives"
+        test -x cli/bin/ardia
+        test -x cli/bin/ardia-core
+        test -s cli/bin/ardia-libc.so
+        shasum -a 256 -c ./*.sha256
+    - name: Validate packaged plugin manifest
+      if: inputs.setup-only != 'true'
+      shell: bash
+      run: |
+        node <<'NODE'
+        const Ajv = require(process.env.RUNNER_TEMP + "/cli-tools/node_modules/ajv/dist/2020");
+        const validate = new Ajv({ strict: false }).compile(require("./plugins/cli/ts/assets/plugin.schema.json"));
+        const manifest = require(process.env.RUNNER_TEMP + "/archives/cli/plugin.json");
+        if (!validate(manifest)) throw new Error(JSON.stringify(validate.errors));
+        if (manifest.version !== require("./plugins/cli/plugin.json").version) throw new Error("CLI version mismatch");
+        NODE
+    - name: Type checks, Node-API declarations and unit tests
+      if: inputs.setup-only != 'true'
+      shell: bash
+      working-directory: plugins/cli/ts
+      run: |
+        bun run typecheck
+        bun run typecheck:harness
+        sh scripts/build.sh --node-headers "$(node -p 'process.execPath.replace(/bin\/node$/, "include/node")')"
+        bun run test
+    - name: Isolated macOS replay and CLI parity
+      if: inputs.setup-only != 'true' && runner.os == 'macOS'
+      working-directory: plugins/cli/ts
+      shell: bash
+      run: |
+        bun run test:replay
+        bun run test:parity
+    - name: Backward compatibility with existing callers
+      if: inputs.setup-only != 'true' && runner.os == 'Linux' && runner.arch == 'X64'
+      working-directory: plugins/cli/ts
+      shell: bash
+      run: |
+        export ARDIA_M3_CHROME="$(command -v google-chrome)"
+        test -x "$ARDIA_M3_CHROME"
+        bun run test:old-calls

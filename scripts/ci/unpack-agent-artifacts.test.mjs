@@ -10,7 +10,7 @@ import { STUCK } from "../lib/stuck.mjs";
 
 const YAML = requirePackage("yaml");
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const { steps } = YAML.parse(readFileSync(join(ROOT, ".github/workflows/agent-check.yml"), "utf8"), { merge: true }).jobs.run;
+const { steps } = YAML.parse(readFileSync(join(ROOT, ".github/workflows/maintenance.yml"), "utf8"), { merge: true }).jobs.run;
 const at = (name) => steps.findIndex((step) => step.name === name);
 const unpack = steps[at("Unpack artifacts of other agent checks")];
 const windows = process.platform === "win32";
@@ -96,7 +96,7 @@ with tarfile.open(sys.argv[1], "w:gz") as made:
 }
 
 test("the unpack step runs the workflow's own script before the command, only when something was downloaded", () => {
-  assert.ok(unpack, "agent-check.yml unpacks what other agent checks packed");
+  assert.ok(unpack, "maintenance.yml unpacks what other agent checks packed");
   assert.equal(unpack.if, "inputs.downloads != ''");
   assert.match(unpack.run, / -I \.agent-check-tools\/scripts\/ci\/unpack-agent-artifacts\.py "\$RUNNER_TEMP\/agent-downloads"$/m);
   const python = steps.findIndex((step) => step.uses?.startsWith("actions/setup-python@"));

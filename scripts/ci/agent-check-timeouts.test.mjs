@@ -9,7 +9,7 @@ import { requirePackage } from "../lib/packages.cjs";
 import { STUCK } from "../lib/stuck.mjs";
 
 const YAML = requirePackage("yaml");
-const workflow = YAML.parse(readFileSync(fileURLToPath(new URL("../../.github/workflows/agent-check.yml", import.meta.url)), "utf8"), { merge: true });
+const workflow = YAML.parse(readFileSync(fileURLToPath(new URL("../../.github/workflows/maintenance.yml", import.meta.url)), "utf8"), { merge: true });
 const { steps, "timeout-minutes": job } = workflow.jobs.run;
 const minutes = (step) => step["timeout-minutes"];
 const named = (name) => steps.find((step) => step.name === name) ?? assert.fail(`no step called ${name}`);

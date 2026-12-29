@@ -20,7 +20,7 @@ for (const [path, text] of Object.entries({
   "crates/starts-node/tests/it.rs": 'Command::new("node");\n',
   "crates/runs-module/Cargo.toml": "",
   "crates/runs-module/src/lib.rs": 'join("scripts/check.mjs");\n',
-  "third_party/gpui/gpui/Cargo.toml": "",
+  "third_party/gpui/desktop/Cargo.toml": "",
 })) {
   mkdirSync(dirname(join(dir, path)), { recursive: true });
   writeFileSync(join(dir, path), text);
@@ -39,9 +39,9 @@ test("a plain cargo command that can't start Node skips it", notWindows, () => {
     "cargo check --workspace",
     "cargo build -p starts-node",
     "cargo test --locked -p plain --lib reopen -- --nocapture",
-    "cargo test --package gpui",
+    "cargo test --package desktop",
     "env RUST_BACKTRACE=1 cargo test -p plain",
-    "RUST_BACKTRACE=1 cargo test -p plain -p gpui",
+    "RUST_BACKTRACE=1 cargo test -p plain -p desktop",
   ]) assert.equal(needed(command), "needed=false\n", command);
 });
 
@@ -51,8 +51,8 @@ test("anything that starts Node, or that can't be read, still gets Node and ast-
     "node --test x.test.mjs",
     "npm test",
     "npx ast-grep scan",
-    "scripts/check.sh --crates plain clippy",
-    "tools/checks/lint-patterns.sh --test",
+    "scripts/desktop-checks.sh --crates plain clippy",
+    "scripts/lint-patterns.sh --test",
     "bash lab/steps.sh",
     "python3 -I x.py",
     "bash -c cargo\\ fmt\\;\\ node\\ x",
@@ -83,7 +83,7 @@ test("the real crates whose tests start Node keep it", notWindows, () => {
 });
 
 test("agent-check installs Node and ast-grep unless main's copy of the script says no", () => {
-  const { steps } = YAML.parse(readFileSync(join(REPO, ".github/workflows/agent-check.yml"), "utf8")).jobs.run;
+  const { steps } = YAML.parse(readFileSync(join(REPO, ".github/workflows/maintenance.yml"), "utf8")).jobs.run;
   const at = steps.findIndex((step) => step.id === "node");
   assert.match(steps[at].run, /^\.agent-check-tools\/scripts\/ci\/agent-check-node\.sh \| tee -a "\$GITHUB_OUTPUT"$/);
   const gated = steps.filter((step) => step.if === "steps.node.outputs.needed != 'false'");
@@ -94,7 +94,7 @@ test("agent-check installs Node and ast-grep unless main's copy of the script sa
 
 test("the workflow still sets what lets worktree-setup install packages on its machines, and its Node brings corepack and our pnpm", () => {
   const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
-  const workflow = read(".github/workflows/agent-check.yml");
+  const workflow = read(".github/workflows/maintenance.yml");
   assert.match(workflow, /^ {6}AGENT_NONCE: \$\{\{ inputs\.nonce \}\}$/m);
   assert.match(workflow, /^ {10}node-version: 24$/m, "Node 25 no longer brings corepack: install pnpm another way first");
   assert.match(JSON.parse(read("package.json")).packageManager, /^pnpm@\d+\.\d+\.\d+/);

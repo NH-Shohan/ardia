@@ -220,27 +220,15 @@ test("GitHub errors warn during discovery but fail an explicit release update", 
 
 test("one site lock covers pin resolution through deployment on separate runners", () => {
   const jobs = (file) => YAML.parse(readFileSync(new URL(`../../.github/workflows/${file}.yml`, import.meta.url), "utf8")).jobs;
-  const { site } = jobs("deploy");
+  const { build, site } = jobs("deploy");
   assert.deepEqual(site.concurrency, { group: "deploy-site", "cancel-in-progress": false });
-  assert.equal(site.uses, "./.github/workflows/deploy-site.yml");
-  const { build, deploy } = jobs("deploy-site");
-  assert.equal(build.steps.find((step) => step.id === "checkout").with.ref, "${{ github.ref }}");
+  assert.equal(build.steps.find((step) => step.id === "checkout").with.ref, "${{ github.sha }}");
   assert.equal(build.outputs.sha, "${{ steps.checkout.outputs.commit }}");
-  assert.equal(deploy.steps.find((step) => step.uses?.startsWith("actions/checkout@")).with.ref, "${{ needs.build.outputs.sha }}");
+  assert.equal(site.steps.find((step) => step.uses?.startsWith("actions/checkout@")).with.ref, "${{ needs.build.outputs.sha }}");
   const steps = build.steps.map((step) => step.run);
   const resolve = steps.indexOf("node scripts/release/site-version.mjs --published");
   assert.ok(resolve >= 0 && resolve < steps.indexOf("infra/site/deploy.sh build"));
   assert.doesNotMatch(JSON.stringify(build), /HEXCLAVE_SECRET_SERVER_KEY/);
-  assert.equal(deploy.needs, "build");
-  assert.ok(deploy.steps.some((step) => step.run === "infra/site/deploy.sh deploy"));
-});
-
-test("publishing an Android release, and no other, deploys only the site from main", () => {
-  const { on, jobs } = YAML.parse(readFileSync(new URL("../../.github/workflows/android-site.yml", import.meta.url), "utf8"));
-  assert.deepEqual(on, { release: { types: ["published"] } });
-  const [job, ...others] = Object.values(jobs);
-  assert.deepEqual(others, []);
-  assert.equal(job.if, "startsWith(github.event.release.tag_name, 'android-v')");
-  assert.deepEqual(job.permissions, { actions: "write" });
-  assert.deepEqual(job.steps.map((step) => step.run), ["gh workflow run deploy.yml --ref main -f service=site"]);
+  assert.equal(site.needs, "build");
+  assert.ok(site.steps.some((step) => step.run === "infra/site/deploy.sh deploy"));
 });

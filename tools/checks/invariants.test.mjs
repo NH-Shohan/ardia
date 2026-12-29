@@ -4235,7 +4235,7 @@ test("crate roots never allow dead code wholesale", () => {
 
 test("every pub item in crates is named somewhere besides its own definition", () => {
   const sources = tracked("crates/*/src/*.rs", "crates/*/src/**/*.rs").map((path) => [path, read(path)]);
-  const corpusPaths = tracked("crates", "engine", "packages", "apps", "scripts", "tools/checks", "third_party/gpui")
+  const corpusPaths = tracked("crates", "engine", "mobile", "plugins", "spec/data", "apps", "scripts", "tools/checks", "third_party/gpui")
     .filter((path) => /\.(?:rs|mm|m|h|hh|c|cc|cpp|swift|kt|java|toml|json|ya?ml|js|cjs|mjs|ts|tsx|py|sh)$/.test(path) && existsSync(join(root, path)));
   const corpus = (function* () {
     for (const path of corpusPaths) yield readCache.get(path) ?? readFileSync(join(root, path), "utf8");
