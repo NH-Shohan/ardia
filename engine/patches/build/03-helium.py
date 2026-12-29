@@ -704,7 +704,7 @@ def main():
         if not args.apply:
             parser.error('the live tree: pass --apply to change it')
         if not holds_lock_for(ctx.tree):
-            parser.error('the live tree: hold the real chromium lock (scripts/agent/locked chromium --as <you> -- ...)')
+            parser.error('the live tree: hold the real chromium lock (scripts/dev/agent/locked chromium --as <you> -- ...)')
         pathguard.require_writable([str(ctx.work), str(ctx.domsub_cache), str(ctx.report)], '03-helium.py')
 
     marker = ctx.tree.parent / f'.helium-stages-{ctx.tree.name}'

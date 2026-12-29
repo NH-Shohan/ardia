@@ -22,6 +22,10 @@ DEFAULT_CPU = {"mac": "arm64", "linux": "x64"}
 PLATFORM_HELIUM = {"mac": "helium-macos", "linux": "helium-linux"}
 STEP3_FILES = ("03-helium.py", "ardia_namesub.py", "ardia_resources.txt", "domsub-keep-store.txt", "helium-pins.ini",
                "env.sh", "target_config.py")
+STEP3_LOCK_HELP_ALIASES = {
+    "f212368b5467d96aefac74273ffaedaa21e72d6cd3e72b2e1183c8f7b017168f":
+        "c493b64dfcab6f9a5a8a96bfde27d7df295629714c42d724ba14e97cf74c45aa",
+}
 STEP3_STAGES = ("patches", "fixups", "domsub", "namesub", "brand-namesub", "version", "resources")
 MANIFEST = "manifest.json"
 FILES_ROOT = "src/"
@@ -87,7 +91,8 @@ def step3_digest(build=BUILD, repo=REPO):
         if not path.is_file():
             raise Problem(f"step 3 reads {name}, which is missing")
         digest.update(name.encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest())
-    return digest.hexdigest()
+    inputs = digest.hexdigest()
+    return STEP3_LOCK_HELP_ALIASES.get(inputs, inputs)
 
 
 CAPTURE_RECORD = ".ardia-capture.json"

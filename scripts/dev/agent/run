@@ -17,7 +17,7 @@
 # scripts/dev/agent/run. For another Mac or CI the working tree (tracked changes and new files that aren't ignored,
 # secrets-like names and files over 5 MB left out) is committed as a snapshot. For CI it is pushed to
 # agent-check/<nonce>, for up to 3 minutes when the network drops or GitHub's check of the workflow files runs out of
-# time, and the Agent check workflow (.github/workflows/agent-check.yml, dispatched on main so the
+# time, and the Agent check workflow (.github/workflows/maintenance.yml, dispatched on main so the
 # workflow is main's) runs the command from the repository root on Blacksmith's macOS 27. That run restores the Cargo cache
 # the GPUI workflow saved on main for the same runner, never writes one, and deletes the branch when it ends. To reuse
 # that cache it builds tests with the GPUI jobs' test profile: no debug info, so backtraces carry no line numbers.
@@ -32,7 +32,7 @@
 #   --runner ubuntu  run it on Blacksmith's Ubuntu 24.04 instead; this always goes to CI and can't take --local.
 #   --runner ubuntu-24.04  run it on GitHub's Ubuntu 24.04 instead (for tests that require GitHub's runner); always on CI.
 #   --runner ubuntu-24.04-arm  run it on GitHub's Arm64 Ubuntu 24.04, to try the Arm64 Linux app; always on CI, without
-#                    a Cargo cache. It can test the app main's CI built (--download RUN_ID/linux-ci-bins-arm64).
+#                    a Cargo cache. It can test the app main's CI built (--download RUN_ID/unsigned-linux-arm64).
 #   --runner macos-26|macos-15  run it on GitHub's Mac with that macOS, to try something on an older one; always on CI,
 #                    without the Cargo cache, which was built on macOS 27. GitHub runs five Macs at a time for the whole
 #                    org, so these can queue. A command that builds Rust there gets a warning, since it compiles cold.
@@ -67,7 +67,7 @@
 #   --no-download    leave the --artifact on CI, for another run to use: it isn't copied here, and the run ends by printing
 #                    the RUN_ID/NAME that --download takes. CI keeps it for a day. It needs --artifact and always
 #                    goes to CI.
-#   --download RUN_ID/NAME  an artifact of another run in this repository, such as 50951110938/linux-ci-bins-x64, that
+#   --download RUN_ID/NAME  an artifact of another run in this repository, such as 50951110938/unsigned-linux-x64, that
 #                    CI puts in $AGENT_DOWNLOADS/RUN_ID/NAME before the command starts; give it once per artifact. What
 #                    another run's --artifact made is unpacked there, beside its artifact.tgz; one that holds a file of
 #                    that name itself stays packed. One that would write outside that folder, or take the run's
@@ -187,7 +187,7 @@ while [[ $# -gt 0 && "$1" != "--" ]]; do
           mutants="$(cd "$(dirname -- "$2")" && pwd -P)/${2##*/}"
           ;;
         --download)
-          [[ "$2" =~ ^[0-9]{1,20}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]] || { say "--download takes RUN_ID/NAME, like 50951110938/linux-ci-bins-x64"; usage; }
+          [[ "$2" =~ ^[0-9]{1,20}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]] || { say "--download takes RUN_ID/NAME, like 50951110938/unsigned-linux-x64"; usage; }
           downloads="${downloads:+$downloads }$2"
           ;;
       esac
@@ -450,7 +450,7 @@ fi
 
 names_a_rust_build() {
   local text="$*" word first shell='^#!.*[/ ](ba|z)?sh( |$)'
-  local builds='(^|[^A-Za-z0-9_.-])(cargo|rustc|check\.sh|build[a-z-]*\.sh|build-xcframework\.sh|film-flow|film-macos-app)([^A-Za-z0-9_.-]|$)'
+  local builds='(^|[^A-Za-z0-9_.-])(cargo|rustc|check\.sh|macos\.sh|build[a-z-]*\.sh|build-xcframework\.sh|film-flow|film-macos-app)([^A-Za-z0-9_.-]|$)'
   set -f
   if [[ "$text" =~ $builds ]]; then echo "${BASH_REMATCH[2]}"; return; fi
   for word in $(words_of "$text"); do
@@ -1131,8 +1131,8 @@ delete_branch() { git push -q --no-verify origin --delete "$branch" >/dev/null 2
 dispatch_downloads=()
 [[ -n "$downloads" ]] && dispatch_downloads=(-f "inputs[downloads]=$downloads")
 start_run() {
-  gh api -i -X POST "repos/{owner}/{repo}/actions/workflows/agent-check.yml/dispatches" \
-    -f ref=main -f "inputs[sha]=$commit" -f "inputs[nonce]=$nonce" -f "inputs[command]=$command_line" \
+  gh api -i -X POST "repos/{owner}/{repo}/actions/workflows/maintenance.yml/dispatches" \
+    -f ref=main -f "inputs[task]=agent" -f "inputs[sha]=$commit" -f "inputs[nonce]=$nonce" -f "inputs[command]=$command_line" \
     -f "inputs[artifact]=$artifact" -f "inputs[runner]=$runner" ${dispatch_downloads[@]+"${dispatch_downloads[@]}"} -F return_run_details=true 2>&1
 }
 limited_until() {
@@ -1161,8 +1161,8 @@ dispatch=$(printf '%s\n' "$dispatch" | tr -d '\r' | awk '/^HTTP\// { head = 1 } 
 run_id=$(printf '%s' "$dispatch" | sed -n 's/.*"workflow_run_id":[[:space:]]*\([0-9][0-9]*\).*/\1/p' | awk 'NR == 1')
 if [[ -z "$run_id" && -z "$until_s" ]]; then
   for _ in $(seq 1 20); do
-    run_id=$(gh api "repos/{owner}/{repo}/actions/workflows/agent-check.yml/runs?event=workflow_dispatch&per_page=30" \
-      --jq ".workflow_runs[] | select(.display_title | contains(\"$nonce\")) | .id" 2>/dev/null | awk 'NR == 1')
+    run_id=$(gh api "repos/{owner}/{repo}/actions/workflows/maintenance.yml/runs?event=workflow_dispatch&per_page=30" \
+      --jq ".workflow_runs[] | select(.head_branch == \"main\" and (.display_title | startswith(\"agent-check $commit $nonce: \"))) | .id" 2>/dev/null | awk 'NR == 1')
     [[ -n "$run_id" ]] && break
     sleep 3
   done

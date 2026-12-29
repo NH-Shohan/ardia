@@ -15,13 +15,15 @@ const lanes = (files, options) => {
 const desktop = ["macos", "linux", "windows"];
 for (const [files, expected] of [
   [["README.md"], []],
-  [["Cargo.toml", "Cargo.lock", ".config/sgconfig.yml", "crates/ui/src/lib.rs", "crates/shell-migration/src/lib.rs", "engine/desktop/a.cc", "packaging/cli/a.sh"], desktop],
+  [[".config/sgconfig.yml", "crates/ui/src/lib.rs", "crates/shell-migration/src/lib.rs", "engine/desktop/a.cc", "packaging/cli/a.sh"], desktop],
   [["engine/linux/a.cc", "packaging/nix/packages.json"], ["linux"]],
   [["packaging/windows/a.ps1", "engine/windows/a.cc"], ["windows"]],
   [["packaging/macos/build.sh", ".github/workflows/_os-macos.yml"], ["macos"]],
   [["apps/site/server/feedback.ts", "apps/docs/a", "apps/bot/a", "apps/dashboard/a", "apps/vault/a", "infra/lib.sh", "integrations/raycast/a"], ["web"]],
-  [["spec/data/tlds.ts"], [...desktop, "web"]],
-  [["mobile/core/a", "mobile/shared/a", "crates/mobile-ux/src/lib.rs", "crates/import-ffi/src/lib.rs", "apps/android/a", "apps/ios/a"], ["mobile"]],
+  [["spec/data/tlds.ts", "spec/data/bangList.json"], [...desktop, "mobile", "web"]],
+  [["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"], [...desktop, "mobile"]],
+  [["omnibox", "browsing", "content-rules", "crypto", "flight-recorder", "sync-core", "sync-merge", "sync-protocol", "theme"].map((name) => `crates/${name}/src/lib.rs`), [...desktop, "mobile"]],
+  [[".github/workflows/_mobile.yml", "scripts/mobile/build-core.sh", "crates/uniffi-bindgen/src/main.rs", "mobile/core/a", "mobile/shared/a", "crates/mobile-ux/src/lib.rs", "crates/import-ffi/src/lib.rs", "apps/android/a", "apps/ios/a"], ["mobile"]],
 ]) {
   for (const file of files) test(file, () => assert.deepEqual(lanes([file]), expected));
 }
@@ -42,11 +44,13 @@ test("phone apps select one native build and shared mobile code selects both", (
   }
 });
 
-test("drafts defer native builds and full-ci never expands an unrelated change into mobile", () => {
+test("drafts defer native builds and full-ci enables both mobile builds even without a path match", () => {
   const files = ["apps/android/a", "crates/ui/a"];
   assert.deepEqual(lanes(files, { draft: true }), []);
   assert.deepEqual(lanes(files, { draft: true, full: true }), [...desktop, "mobile", "web"]);
-  assert.deepEqual(lanes([], { full: true }), [...desktop, "web"]);
+  assert.deepEqual(lanes([], { full: true }), [...desktop, "mobile", "web"]);
+  const { ios, android } = plan([], { full: true });
+  assert.ok(ios && android);
   assert.equal(plan([], { main: true }).arm64, true);
   assert.equal(plan(["engine/windows/arm64.cc"]).arm64, true);
   assert.equal(plan(["apps/site/a"]).rust, false);

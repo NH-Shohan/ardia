@@ -756,7 +756,7 @@ jobs:
         run: |
           set -euo pipefail
           missing=""
-          needed="apps/android/scripts/android-version.ts spec/data/androidRelease.ts apps/android/scripts/sign-release-apk apps/android/scripts/sign-release-apk.test.sh apps/android/scripts/sign-release-aab apps/android/scripts/release-plan apps/android/scripts/release-plan.test.sh apps/android/scripts/build-release-apk apps/android/scripts/check-release-apk apps/android/scripts/check-release-apk.test.py scripts/mobile/phonon/phonon-check.py"
+          needed="apps/android/scripts/android-version.ts apps/android/scripts/androidRelease.ts apps/android/scripts/sign-release-apk apps/android/scripts/sign-release-apk.test.sh apps/android/scripts/sign-release-aab apps/android/scripts/release-plan apps/android/scripts/release-plan.test.sh apps/android/scripts/build-release-apk apps/android/scripts/check-release-apk apps/android/scripts/check-release-apk.test.py scripts/mobile/phonon/phonon-check.py"
           for file in $needed; do
             [ -f "$file" ] || missing="$missing $file"
           done

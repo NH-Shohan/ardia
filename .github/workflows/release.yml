@@ -26,6 +26,10 @@ on:
         description: Dry run, a release candidate that publishes nothing
         type: boolean
         default: true
+      from_run:
+        description: Promote the signed artifacts of a successful dry run
+        type: string
+        default: ''
       engine_floor:
         description: Optional Chromium version floor override (RELEASE_ENGINE_FLOOR) when shipping a nightly on an older patch of the same milestone than the latest stable.
         type: string
@@ -62,21 +66,36 @@ jobs:
       SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
 
   generalized-tests:
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tag_sha: ${{ steps.plan.outputs.tag_sha }}
     if: inputs.windows_signpath == false && github.ref == 'refs/heads/main' && github.actor == 'mantrakp04' && github.triggering_actor == 'mantrakp04'
     runs-on: blacksmith-16vcpu-ubuntu-2404
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
           package-manager-cache: false
-      - name: Validate release metadata
+      - id: plan
+        name: Validate release metadata
         env:
-          MODE: ${{ inputs.dry_run && 'dry-run' || 'release' }}
-        run: node scripts/release/preflight.mjs "$VERSION" --github --mode "$MODE"
+          FROM_RUN: ${{ inputs.from_run }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mode=release
+          if [[ "$DRY_RUN" == true ]]; then mode=dry-run; fi
+          node scripts/release/preflight.mjs "$VERSION" --github --mode "$mode"
+          if [[ -n "$FROM_RUN" ]]; then
+            scripts/release/promote-source.sh "$GITHUB_OUTPUT"
+          fi
       - uses: ./.github/actions/rust-env
         id: rust
         with:
@@ -93,6 +112,7 @@ jobs:
           main_scope: ${{ steps.rust.outputs.main_scope }}
 
   macos:
+    if: inputs.from_run == ''
     needs: generalized-tests
     uses: ./.github/workflows/_os-macos.yml
     with:
@@ -109,6 +129,7 @@ jobs:
       SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
 
   linux:
+    if: inputs.from_run == ''
     needs: generalized-tests
     uses: ./.github/workflows/_os-linux.yml
     with:
@@ -120,6 +141,7 @@ jobs:
       LINUX_RPM_GPG_PRIVATE_KEY: ${{ secrets.LINUX_RPM_GPG_PRIVATE_KEY }}
 
   windows:
+    if: inputs.from_run == ''
     needs: generalized-tests
     uses: ./.github/workflows/_os-windows.yml
     with:
@@ -134,7 +156,7 @@ jobs:
       - macos
       - linux
       - windows
-    if: ${{ !inputs.skip_perf }}
+    if: ${{ inputs.from_run == '' && !inputs.skip_perf }}
     runs-on: macos-26
     timeout-minutes: 120
     steps:
@@ -157,6 +179,7 @@ jobs:
 
   publish:
     needs:
+      - generalized-tests
       - macos
       - linux
       - windows
@@ -169,9 +192,15 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      TAG_SHA: ${{ needs.generalized-tests.outputs.tag_sha || github.sha }}
       PUBLISH_PACKAGES_CHECKED: "1"
       ARCH_IMAGE: archlinux@sha256:0324bd70c1c4b19f8fbaf4e3e288445ca85fda2b511567e8696e6c395e6c6917
-    if: ${{ !cancelled() && needs.macos.result == 'success' && needs.linux.result == 'success' && needs.windows.result == 'success' && (needs.perf-gate.result == 'success' || (inputs.skip_perf && needs.perf-gate.result == 'skipped')) }}
+    if: >-
+      ${{ !cancelled() && needs.generalized-tests.result == 'success' &&
+      ((inputs.from_run != '' && !inputs.dry_run && needs.generalized-tests.outputs.tag_sha != '') ||
+      (inputs.from_run == '' && needs.macos.result == 'success' && needs.linux.result == 'success' &&
+      needs.windows.result == 'success' && (needs.perf-gate.result == 'success' ||
+      (inputs.skip_perf && needs.perf-gate.result == 'skipped')))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -184,29 +213,40 @@ jobs:
           package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.from_run || github.run_id }}
           name: macos-arm64
           path: dist/${{ inputs.version }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.from_run || github.run_id }}
           name: macos-x64
           path: dist/${{ inputs.version }}-x86_64
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.from_run || github.run_id }}
           name: linux-x64
           path: dist/${{ inputs.version }}/linux
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.from_run || github.run_id }}
           name: linux-arm64
           path: dist/${{ inputs.version }}/linux-arm64
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.from_run || github.run_id }}
           name: windows
           path: dist/${{ inputs.version }}/windows
       - name: Bundle the matching Windows engine source
         run: |-
-          source version.env
+          ARDIA_BUILD=$(git show "$TAG_SHA:version.env" | sed -n 's/^ARDIA_BUILD=//p')
+          [[ "$ARDIA_BUILD" =~ ^[0-9]+$ ]]
           file="Ardia-$VERSION-windows-source.tar.xz"
-          scripts/build/windows/engine-source.sh "$GITHUB_SHA" "$VERSION" "$ARDIA_BUILD" "$PWD/dist/$VERSION/windows/$file"
+          scripts/build/windows/engine-source.sh "$TAG_SHA" "$VERSION" "$ARDIA_BUILD" "$PWD/dist/$VERSION/windows/$file"
           cd "dist/$VERSION/windows"
           sha256sum "$file" > "$file.sha256"
       - name: Verify release inputs before tagging
@@ -215,7 +255,7 @@ jobs:
       - name: Tag the tested commit
         if: ${{ !inputs.dry_run }}
         run: |-
-          git tag "v$VERSION" "$GITHUB_SHA"
+          git tag "v$VERSION" "$TAG_SHA"
           git push origin "refs/tags/v$VERSION"
       - id: publish-arm64
         name: Publish
@@ -296,7 +336,7 @@ jobs:
         run: |
           docker pull "$ARCH_IMAGE"
           if [[ ! -f "$RUNNER_TEMP/release/existing" ]]; then
-            docker run --rm -v "$PWD/packaging/linux:/linux:ro" -v "$RUNNER_TEMP/release:/release" "$ARCH_IMAGE" \
+            docker run --rm -v "$PWD/packaging/linux:/linux:ro" -v "$PWD/scripts/linux/linux-update.pem:/scripts/linux/linux-update.pem:ro" -v "$RUNNER_TEMP/release:/release" "$ARCH_IMAGE" \
               bash -ec 'pacman -Syu --needed --noconfirm base-devel && /linux/arch/build-package.sh "$1" /release' _ "$VERSION"
           fi
         if: ${{ !inputs.dry_run }}

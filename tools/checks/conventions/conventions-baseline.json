@@ -82,13 +82,10 @@
   "mktemp-cd": {},
   "test-folder": {
     "scripts/release/artifact-entry-fetch.test.mjs": 6,
-    "scripts/release/clean-checkout.test.mjs": 2,
     "scripts/release/feed-sh.test.mjs": 2,
     "scripts/release/premain-dylibs.test.mjs": 2,
-    "scripts/release/intel-workflow.test.mjs": 9,
     "scripts/release/nightly-gate.test.mjs": 1,
     "scripts/release/package.test.mjs": 1,
-    "scripts/release/promote-source.test.mjs": 2,
     "scripts/release/publish.test.mjs": 1,
     "scripts/release/quick-profiles.test.mjs": 2,
     "scripts/release/site-version.test.mjs": 1,

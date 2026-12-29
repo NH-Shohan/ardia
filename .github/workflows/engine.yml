@@ -12,8 +12,14 @@ on:
       - ready_for_review
     paths: &engine
       - "engine/**"
+      - "!engine/windows/prebuilt.json"
       - "crates/engine*/**"
-      - "crates/app/assets/offline-game*/**"
+      - "crates/app/assets/offline-game/**"
+      - "crates/app/assets/offline-game-pipeline/**"
+      - "crates/crypto/**"
+      - "crates/import-core/tests/chromium/**"
+      - "crates/sync-core/**"
+      - "crates/sync-vectors/**"
       - "scripts/perf/desktop/**"
       - "scripts/lib/scratch_git.py"
       - "scripts/build/linux/runtime_files.py"
@@ -52,7 +58,7 @@ on:
           - mac
         default: both
   schedule:
-    - cron: 41 6 * * 1,4
+    - cron: "41 6 * * 1,4"
     - cron: 23 4 * * *
 
 permissions:

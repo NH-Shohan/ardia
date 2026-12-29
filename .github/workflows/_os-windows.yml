@@ -81,6 +81,7 @@ jobs:
       - name: Build Windows application
         shell: bash
         run: |-
+          if [[ -n "$VERSION" ]]; then export ARDIA_RELEASE_VERSION="$VERSION"; fi
           cargo build --locked --release -p app-host --target "$TARGET"
           mkdir bins
           cp "target/$TARGET/release/ardia_app_host."{dll,pdb} bins/
@@ -126,7 +127,9 @@ jobs:
         id: ubo
         with:
           out_dir: ${{ runner.temp }}/ubo
-      - run: |-
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |-
           scripts/build/windows/fetch-engine.ps1 -Cpu x64 -Out engine-x64
           scripts/build/windows/fetch-engine.ps1 -Cpu arm64 -Out engine-arm64
       - uses: ./.github/actions/ubo-seed
@@ -369,12 +372,23 @@ jobs:
         with:
           name: unsigned-windows-${{ matrix.cpu }}
           path: bins
+      - if: inputs.mode == 'ci'
+        uses: ./.github/actions/ubo
+        id: ubo
+        with:
+          out_dir: ${{ runner.temp }}/ubo
+      - if: inputs.mode == 'ci'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: scripts/build/windows/fetch-engine.ps1 -Cpu $env:CPU -Out runtime
       - name: Windows smoke
         shell: pwsh
         if: inputs.mode == 'ci'
+        env:
+          UBO: ${{ steps.ubo.outputs.ext_dir }}
         run: |-
-          scripts/build/windows/fetch-engine.ps1 -Cpu $env:CPU -Out runtime
-          & (scripts/ci/windows-script.ps1 assemble) -Engine runtime -AppDll bins/ardia_app_host.dll -Out app -TestBuild -LauncherName Ardia.exe
+          & (scripts/ci/windows-script.ps1 assemble) -Engine runtime -AppDll bins/ardia_app_host.dll -UboDir $env:UBO -Out app -TestBuild -LauncherName Ardia.exe
           & (scripts/ci/windows-script.ps1 smoke) -App app -Out smoke
       - if: inputs.mode == 'release'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333

@@ -17,17 +17,17 @@ const GATE = `dist/${V5}-gate/gate.json`;
 const versionEnv = (version, build) => `ARDIA_VERSION=${version}\nARDIA_BUILD=${build}\nARDIA_MIN_MACOS=14.0\n`;
 const pins = (version) => [JSON.stringify({ version: "0.2.52", linux: version, windows: version }), JSON.stringify({ version })];
 const feedOf = (version) => `<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel><item><sparkle:version>171</sparkle:version><sparkle:shortVersionString>${version}</sparkle:shortVersionString><sparkle:channel>nightly</sparkle:channel></item></channel></rss>`;
-const dryRun = (fields = {}) => ({ id: 77, title: "macOS release dry run", status: "completed", conclusion: "success", sha: MAIN, branch: "main", ...fields });
-const publishRun = (fields = {}) => dryRun({ id: 88, title: `Publish macOS release ${V5}`, ...fields });
+const dryRun = (fields = {}) => ({ id: 77, title: `Release ${V5} (dry run)`, status: "completed", conclusion: "success", sha: MAIN, branch: "main", ...fields });
+const publishRun = (fields = {}) => dryRun({ id: 88, title: `Release ${V5}`, ...fields });
 const passed = (fields = {}) => JSON.stringify({ run: 77, artifact: 900, exit: 0, ...fields });
 
-const filesOf = (version) => [`Ardia-${version}.dmg`, `ardia-bin-${version.replace("-", "")}-1-x86_64.pkg.tar.zst`, "appcast.xml"];
+const filesOf = (version) => [`Ardia-${version}.dmg`, `ardia-bin-${version.replace("-", "")}-1-x86_64.pkg.tar.zst`, `ardia-bin-${version.replace("-", "")}-1-x86_64.pkg.tar.zst.sig`, "appcast.xml"];
 
 function world(changes = {}) {
   const w = {
     main: MAIN, head: MAIN, mainVersion: V5, mainBuild: 171, published: [V4], pulls: [], runs: [], gpui: { id: 5, status: "completed", sha: MAIN },
     keys: "published", artifacts: [{ id: 900, expired: false }], jobs: [{ name: "build", conclusion: "success" }], plan: [{ status: 0, stdout: "", stderr: "" }],
-    cask: V5, pins: V5, feed: V5, page: 200, bench: { user: "barreloflube", builds: 0, free: 66, load: 1.2, minutes: 500 }, bumpBody: "Closes #3", notesBody: "", writers: {}, onMain: "", items: {}, queued: 3, issue: "open", shallow: "false", hidden: [], deploys: [{ id: 70, status: "completed", conclusion: "success", sha: MAIN }], siteJob: "success", feeds: {}, arch: [{ id: 95, status: "completed", conclusion: "success" }],
+    cask: V5, pins: V5, feed: V5, page: 200, bench: { user: "barreloflube", builds: 0, free: 66, load: 1.2, minutes: 500 }, bumpBody: "Closes #3", notesBody: "", writers: {}, onMain: "", items: {}, queued: 3, issue: "open", shallow: "false", hidden: [], deploys: [{ id: 70, status: "completed", conclusion: "success", sha: MAIN }], siteJob: "success", feeds: {},
     assets: { [V4]: filesOf(V4), [V5]: filesOf(V5) }, dirty: "", changedFiles: "", preflight: { status: 0, stderr: "" }, exits: {}, github: () => null, lane: { mode: "normal" }, ...changes,
     files: { "version.env": versionEnv(V5, 171), [NOTES]: "---\ndate: 2026-12-22\nheadline: Fine.\n---\n\n## Fixed\n\n- **It works.**\n", ...changes.files },
   };
@@ -52,15 +52,14 @@ function world(changes = {}) {
     if (/\/issues\/\d+ --jq \{state\}$/.test(line)) return lines([{ state: w.issue }]);
     if (line.includes("/actions/runs?status=queued")) return lines([w.queued]);
     if (line.includes("workflows/deploy.yml/runs")) return lines(w.deploys);
-    if (line.includes("site / deploy")) return lines(w.siteJob ? [{ conclusion: w.siteJob }] : []);
+    if (line.includes("site")) return lines(w.siteJob ? [{ conclusion: w.siteJob }] : []);
     const status = /release\.yml\/runs\?status=(\w+)/.exec(line)?.[1];
     if (status) return lines([...w.runs, ...w.hidden].filter((run) => run.status === status));
-    if (line.includes("workflows/arch.yml/runs")) return lines(w.arch);
     const item = /\/issues\/(\d+) /.exec(line)?.[1];
     if (item) return w.items[item] ? lines([{ title: "A fix", state: "open", pull: true, merged: false, ...w.items[item] }]) : { status: 1, stdout: "", stderr: "gh: Not Found (HTTP 404)" };
     if (line.includes("workflows/release.yml/runs")) return lines(w.runs);
-    if (line.includes("workflows/gpui.yml/runs")) return lines([w.gpui]);
-    if (line.includes("/artifacts?name=release-dmg")) return lines(w.artifacts);
+    if (line.includes("workflows/ci.yml/runs")) return lines([w.gpui]);
+    if (line.includes("/artifacts?name=macos-arm64")) return lines(w.artifacts);
     if (line.includes("/jobs?")) return lines(w.jobs);
     if (line.includes("homebrew-tap")) return lines([{ content: Buffer.from(`cask "ardia@nightly" do\n  version "${w.cask}"\nend\n`).toString("base64") }]);
     return null;
@@ -72,7 +71,7 @@ function world(changes = {}) {
         writes.push(line);
         w.onWrite?.(line, w);
         const status = w.exits[argv[0]] ?? 0;
-        const title = line.includes("inputs[dry_run]=true") ? "macOS release dry run" : `Publish macOS release ${V5}`;
+        const title = line.includes("inputs[dry_run]=true") ? `Release ${V5} (dry run)` : `Release ${V5}`;
         if (line.includes("release.yml/dispatches") && (w.starts ?? status === 0)) w.runs = [dryRun({ id: 200, title, status: "queued", conclusion: null, ...w.starts }), ...w.runs];
         return { status, stdout: "", stderr: "" };
       }
@@ -94,7 +93,7 @@ function world(changes = {}) {
       if (line === `git show ${MAIN}:.github/OWNER.td`) return ok("owner\n");
       if (line.startsWith("engine/engine-key.sh --platform ")) return ok(`key-${argv[2]}\n`);
       if (line.startsWith("git show ") && line.endsWith(".tsv")) return ok(`${w.keys === "published" ? `key-macos\tengine\tsha\nkey-linux\tengine\tsha` : "older\tengine\tsha"}\n`);
-      if (line.endsWith("windows/engine/prebuilt.json")) return ok(JSON.stringify({ key: "key-win" }));
+      if (line.endsWith("engine/windows/prebuilt.json")) return ok(JSON.stringify({ key: "key-win" }));
       if (line.endsWith("release.json")) return ok(pins(w.pins)[0]);
       if (line.endsWith("nightly.json")) return ok(pins(w.pins)[1]);
       if (line.startsWith("git status --porcelain --untracked-files=no")) return ok(w.dirty);
@@ -145,7 +144,7 @@ const withoutNotes = (changes) => {
   delete made.w.files[NOTES];
   return made;
 };
-const dispatched = (inputs) => `gh api -X POST repos/ardia-browser/ardia/actions/workflows/release.yml/dispatches -f ref=main -f inputs[version]=${V5} -f inputs[windows]=true -f inputs[linux]=true ${inputs}`;
+const dispatched = (inputs) => `gh api -X POST repos/ardia-browser/ardia/actions/workflows/release.yml/dispatches -f ref=main -f inputs[version]=${V5} ${inputs}`;
 const redPlan = (error) => [{ status: 1, stdout: `::error::${error}\n`, stderr: "" }];
 
 const bench = (fields) => ({ bench: { user: "barreloflube", builds: 0, free: 66, load: 1.2, minutes: 500, ...fields } });
@@ -167,11 +166,11 @@ const STATES = {
   "preflight.mjs refuses the bump": [{ ...fresh, files: {}, preflight: { status: 1, stderr: "FAIL  the build number (170) must be above" } }, 1, /blocked +notes and bump +FAIL {2}the build number/],
   "the bump PR can be opened": [{ ...fresh, files: {} }, 0, /next +bump PR/],
   "the bump PR is open": [{ ...fresh, pulls: [{ number: 12, ref: `release/prep-${V5}` }] }, 75, /waiting +bump PR +PR #12/],
-  "main's GPUI run is going": [{ gpui: { id: 5, status: "in_progress", sha: OLD } }, 75, /waiting +main's checks +main's GPUI run for bbbbbbbbbb hasn't finished\. A merge that changes the app starts this wait again.*\n.*\nRun: scripts\/dev\/agent\/ci-status --run 5 --wait/],
+  "main's CI run is going": [{ gpui: { id: 5, status: "in_progress", sha: OLD } }, 75, /waiting +main's checks +main's CI run for bbbbbbbbbb hasn't finished\. A merge that changes the app starts this wait again.*\n.*\nRun: scripts\/dev\/agent\/ci-status --run 5 --wait/],
   "other checks are running": [{ plan: redPlan(`the port commit ${MAIN} still has checks running: in_progress null kani;`) }, 75, /waiting +main's checks .*kani/],
   "a check failed": [{ plan: redPlan(`the port commit ${MAIN} has failed checks: completed failure lint;`) }, 1, /blocked +main's checks .*failure lint/],
   "the checkout isn't at main": [{ head: OLD }, 1, /blocked +main's checks[\s\S]*Run: git checkout --detach a{40}/],
-  "another release is live": [{ runs: [publishRun({ id: 66, title: "Publish macOS release 0.2.52", status: "queued", conclusion: null })] }, 75, /waiting +dry run +Release run 66 /],
+  "another release is live": [{ runs: [publishRun({ id: 66, title: "Release 0.2.52", status: "queued", conclusion: null })] }, 75, /waiting +dry run +Release run 66 /],
   "the dry run can start": [{}, 0, /next +dry run[\s\S]*It will run: gh api -X POST \S+release\.yml\/dispatches/],
   "the dry run is building": [{ runs: [dryRun({ status: "in_progress", conclusion: null })], artifacts: [] }, 75, /waiting +dry run +run 77 is building/],
   "the dry run failed": [{ runs: [dryRun({ conclusion: "failure" })], jobs: [{ name: "macos-smoke", conclusion: "failure" }, { name: "dmg", conclusion: "success" }] }, 1, /blocked +dry run +run 77 ended failure: macos-smoke \(failure\)\.[\s\S]*Run: gh run rerun 77 -R ardia-browser\/ardia --failed/],
@@ -185,7 +184,7 @@ const STATES = {
   "it is being published": [{ runs: [publishRun({ status: "in_progress", conclusion: null }), dryRun()] }, 75, /waiting +publish +run 88 is publishing/],
   "the publish run failed": [{ published: [V4, V5], runs: [publishRun({ conclusion: "failure" })], jobs: [{ name: "publish", conclusion: "failure" }] }, 1, /blocked +publish +run 88 ended failure: publish \(failure\)/],
   "the queue is long": [{ queued: 93 }, 0, /next +dry run .*93 runs are queued in CI/],
-  "a live run older than the newest 50": [{ hidden: [publishRun({ id: 12, title: "Publish macOS release 0.2.52", status: "waiting", conclusion: null })] }, 75, /waiting +dry run +Release run 12 /],
+  "a live run older than the newest 50": [{ hidden: [publishRun({ id: 12, title: "Release 0.2.52", status: "waiting", conclusion: null })] }, 75, /waiting +dry run +Release run 12 /],
   "the checkout has uncommitted changes": [{ dirty: " M version.env" }, 1, /blocked +main's checks .*uncommitted changes/],
   "the checkout is shallow": [{ shallow: "true" }, 1, /blocked +main's checks .*shallow[\s\S]*Run: git fetch --unshallow origin/],
   "the site deploy is going": [{ ...out, deploys: [{ id: 71, status: "in_progress", conclusion: null, sha: MAIN }] }, 75, /waiting +site deploy +run 71/],
@@ -194,9 +193,7 @@ const STATES = {
   "a deploy ran without the site": [{ ...out, siteJob: null }, 1, /blocked +site deploy/],
   "the site PR came from another branch": [{ ...out, pins: V4, pulls: [{ number: 15, ref: "side", title: `Site: desktop downloads ${V5}` }] }, 75, /waiting +site downloads +PR #15/],
   "a later PR finished the notes and names a fix that isn't on main": [{ notesBody: "Adds #41.", items: { 41: {} } }, 1, /blocked +notes .*#41/],
-  "the Arch run is going": [{ ...out, arch: [{ id: 95, status: "in_progress", conclusion: null }] }, 75, /waiting +Arch packages +run 95/],
-  "the Arch run failed": [{ ...out, arch: [{ id: 95, status: "completed", conclusion: "failure" }], jobs: [{ name: "publish", conclusion: "failure" }] }, 1, /blocked +Arch packages +run 95 ended failure: publish/],
-  "nobody started the Arch run": [{ ...out, arch: [] }, 1, /blocked +Arch packages +arch\.yml has no run/],
+  "the Arch signature is missing": [{ ...out, assets: { [V4]: filesOf(V4), [V5]: filesOf(V5).filter((file) => !file.endsWith(".sig")) } }, 1, /blocked +Arch packages .*signature/],
   "a file is missing": [{ ...out, assets: { [V4]: [...filesOf(V4), `Ardia-${V4}-linux-x64.deb`, "Ardia170-169.delta"], [V5]: filesOf(V5) } }, 1, /blocked +release files +0\.2\.53-nightly\.4 had these and it doesn't: Ardia-0\.2\.53-nightly\.5-linux-x64\.deb\n/],
   "the Intel feed lacks it": [{ ...out, feeds: { "appcast-x86_64.xml": V4 } }, 1, /blocked +live feeds +ardia\.dev\/appcast-x86_64\.xml doesn't list/],
   "the Windows feed lacks it": [{ ...out, feeds: { "windows-update-nightly.feed": V4 } }, 1, /blocked +live feeds +the Windows feed/],
@@ -206,7 +203,7 @@ const STATES = {
   "the feed lacks it": [{ published: [V4, V5], runs: [publishRun()], feed: V4 }, 1, /blocked +live feeds .*doesn't list/],
   "the notes page isn't up": [{ published: [V4, V5], runs: [publishRun()], page: 404 }, 75, /waiting +live feeds .*answers 404/],
   "GitHub is unreachable": [{ github: () => ({ status: 1, stdout: "", stderr: "error connecting to api.github.com" }) }, 1, /^Stopped: no answer after 3 tries.*error connecting/],
-  "everything is done": [{ published: [V4, V5], runs: [publishRun()] }, 0, /done +release files +all 3 there[\s\S]*done +site downloads[\s\S]*done +site deploy +run 70[\s\S]*published and checked\. 0\.2\.53-nightly\.6 needs the owner's word/],
+  "everything is done": [{ published: [V4, V5], runs: [publishRun()] }, 0, /done +release files +all 4 there[\s\S]*done +site downloads[\s\S]*done +site deploy +run 70[\s\S]*published and checked\. 0\.2\.53-nightly\.6 needs the owner's word/],
 };
 
 for (const [name, [changes, code, text, args = []]] of Object.entries(STATES)) {
@@ -304,7 +301,6 @@ test("the dry run is dispatched once, printed first, and only while no Release r
   assert.equal(writes.filter((line) => line === command).length, 1);
   assert.equal(plans[0].DRY_RUN, "true");
   assert.equal(plans[0].GITHUB_SHA, MAIN);
-  assert.equal(plans[0].RELEASE_PREFLIGHT_WAIT_BUDGET, "0");
   const live = JSON.stringify(dryRun({ id: 79, status: "queued", conclusion: null, branch: "side" }));
   const raced = world({ github: (line, turn) => (line.includes("release.yml/runs") && turn === 2 ? { status: 0, stdout: live, stderr: "" } : null) });
   assert.match((await raced.run("--go")).text, /Release run 79 .* is live: nothing was dispatched/);
@@ -318,7 +314,7 @@ test("a dispatch counts only once its run is listed, and a refusal that started 
   for (const [changes, code, text] of [
     [{ exits: { gh: 1 } }, 1, /refused it and no run started/],
     [{ exits: { gh: 1 }, starts: {} }, 0, /Release run 200 started/],
-    [{ exits: { gh: 1 }, starts: { title: "Publish macOS release 0.2.52" } }, 1, /uncertain whether this started a run: 200 \(Publish macOS release 0\.2\.52\) is new/],
+    [{ exits: { gh: 1 }, starts: { title: "Release 0.2.52" } }, 1, /uncertain whether this started a run: 200 \(Release 0\.2\.52\) is new/],
     [{ starts: { sha: OLD } }, 1, /uncertain/],
     [{ starts: { branch: "side" } }, 1, /uncertain/],
     [{ starts: false }, 1, /lists no new run after 40 s/],
@@ -475,17 +471,15 @@ test("the plugin history gains one row and keeps the file's layout", () => {
 
 test("release.yml still names its runs the way this command finds them", () => {
   const name = /^run-name: (.*)$/m.exec(repoFile(".github/workflows/release.yml"))[1];
-  assert.ok(name.includes("inputs.dry_run && 'macOS release dry run'"), name);
-  assert.ok(name.includes("format('Publish macOS release {0}', inputs.version)"), name);
-  assert.match(repoFile(".github/workflows/deploy.yml"), /\n  site:\n[\s\S]*?uses: \.\/\.github\/workflows\/deploy-site\.yml/);
-  assert.match(repoFile(".github/workflows/deploy-site.yml"), /\n  deploy:\n/);
+  assert.equal(name, "Release ${{ inputs.version }}${{ inputs.dry_run && ' (dry run)' || '' }}");
+  assert.match(repoFile(".github/workflows/deploy.yml"), /\n  site:\n/);
 });
 
-test("release.yml's plan step is read whole, still parses, and still says the words this command sorts by", () => {
+test("nightly runs the same preflight and promotion checks as release.yml", () => {
   const script = planScript(repoFile(".github/workflows/release.yml"));
   assert.match(script, /^set -euo pipefail\n/);
-  assert.match(script, /GITHUB_STEP_SUMMARY"\n+$/);
+  assert.match(script, /node scripts\/release\/preflight\.mjs "\$VERSION" --github --mode "\$mode"/);
+  assert.match(script, /if \[\[ -n "\$FROM_RUN" \]\]; then\n  scripts\/release\/promote-source\.sh "\$GITHUB_OUTPUT"/);
   assert.doesNotMatch(script, /\$\{\{/);
   assert.equal(spawnSync("bash", ["-n"], { input: script }).status, 0);
-  for (const words of ["still has checks running", "couldn't read the checks", "couldn't ask GitHub", "RELEASE_PREFLIGHT_WAIT_BUDGET", 'fail() { echo "::error::$*"; exit 1; }']) assert.ok(script.includes(words), words);
 });

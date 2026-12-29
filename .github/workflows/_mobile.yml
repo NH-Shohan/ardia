@@ -141,6 +141,7 @@ jobs:
           cache_prefix: workspace-${{ runner.os }}-${{ runner.arch }}
           lock_hash: ${{ hashFiles('Cargo.lock') }}
           components: clippy rustfmt
+          target: aarch64-apple-ios-sim
       - name: Pre-boot iOS Simulator
         run: |
           device="$(xcrun simctl list devices available -j | python3 -I -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')"

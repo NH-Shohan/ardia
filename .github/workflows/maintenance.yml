@@ -576,6 +576,7 @@ jobs:
             /version.env
             /scripts/ci/clear-windows-desktop.ps1
             /scripts/build/windows/*.ps1
+            /scripts/dev/film-windows.ps1
             /scripts/ci/windows-script.ps1
             /engine/windows/prebuilt.json
             /engine/windows/inputs/Ardia.ico
@@ -597,7 +598,6 @@ jobs:
         run: |
           chocolatey=/c/ProgramData/chocolatey/bin
           echo "$chocolatey" >> "$GITHUB_PATH"
-          command -v zstd >/dev/null || choco install -y zstandard --no-progress --limit-output
           cd "$RUNNER_TEMP"
           if curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 -o ffmpeg.7z "https://github.com/GyanD/codexffmpeg/releases/download/$FFMPEG/ffmpeg-$FFMPEG-essentials_build.7z"; then
             echo "$FFMPEG_SHA256  ffmpeg.7z" | sha256sum -c
@@ -620,10 +620,8 @@ jobs:
           $ErrorActionPreference = "Stop"
           $plan = Get-Content -Raw film-windows/plan.json | ConvertFrom-Json
           $build = $plan.$env:SIDE
-          gh run download $build.run --name windows-x64-bins --dir "$env:RUNNER_TEMP/bins"
-          if ($LASTEXITCODE -ne 0) { throw "run $($build.run) has no windows-x64-bins" }
-          zstd -dq "$env:RUNNER_TEMP/bins/ardia_app_host.dll.zst"
-          if ($LASTEXITCODE -ne 0) { throw "the app library didn't unpack" }
+          gh run download $build.run --name unsigned-windows-x64 --dir "$env:RUNNER_TEMP/bins"
+          if ($LASTEXITCODE -ne 0) { throw "run $($build.run) has no unsigned-windows-x64" }
           $tar = Join-Path $env:SystemRoot "System32\tar.exe"
           $engine = "$env:RUNNER_TEMP/engine"
           if ($build.engine) {

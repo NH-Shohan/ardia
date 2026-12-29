@@ -956,6 +956,25 @@ describe('engine-key', { concurrency: Math.min(availableParallelism(), 6) }, () 
   })
 
   test(
+    'historical keys include the offline game and pipeline at their original paths',
+    withFixture(async ({ root, git, write, commit, change, keys }) => {
+      mkdirSync(join(root, 'apps/browser'), { recursive: true })
+      await git('mv', 'crates/app/assets', 'apps/browser/assets')
+      declare(root, write, (plan) => {
+        plan.trees = plan.trees.map((path) => path.replace('crates/app/assets/', 'apps/browser/assets/'))
+      })
+      const original = await commit('original game paths')
+      const game = await change('apps/browser/assets/offline-game/game.js', 'earlier game\n')
+      const pipeline = await change('apps/browser/assets/offline-game-pipeline/inline.py', 'earlier pipeline\n')
+      for (const platform of ['macos', 'linux', 'win']) {
+        assert.notEqual(original[platform], game[platform])
+        assert.notEqual(game[platform], pipeline[platform])
+      }
+      assert.deepEqual(await keys('HEAD~2'), original)
+    }),
+  )
+
+  test(
     'platforms, aliases, commit/tree args and missing key paths',
     withFixture(async ({ key, run, change, git, write, commit }) => {
       const [macos, linux, windows] = await Promise.all([key('macos'), key('linux'), key('win')])
@@ -1013,7 +1032,7 @@ describe('engine-key', { concurrency: Math.min(availableParallelism(), 6) }, () 
       await git('commit', '-q', '-m', 'no game')
       const result = await run(['--platform', 'macos'])
       assert.equal(result.status, 1)
-      assert.match(result.stderr, /^engine-key: .*has no apps\/browser\/assets\/offline-game/)
+      assert.match(result.stderr, /^engine-key: .*has no crates\/app\/assets\/offline-game/)
     }),
   )
 
@@ -1757,6 +1776,7 @@ describe('engine-key', { concurrency: Math.min(availableParallelism(), 6) }, () 
         ['a source-root path', '"//chrome/browser/ardia/${prefix}_mac.mm"'],
       ]
       const targetedCases = [
+        ['a Cargo manifest directory', '"CARGO_MANIFEST_DIR=$checkout/crates/sync-vectors"', { macos: false, linux: true, win: true }],
         ['a suffix finished after the interpolation', '"${stem}c"', { macos: true, linux: true, win: true }],
         ['a hex escape', '"ac_desktop.c$0x63"', { macos: true, linux: true, win: true }],
         ['an interpolated directory and a unit name', '"$target_gen_dir/ac_generated.cc"', { macos: true, linux: true, win: true }],

@@ -26,6 +26,44 @@ test("all workflow dependencies, local calls and pinned external actions resolve
   }
 });
 
+test("shared checks have the history needed to verify Windows engine pins", () => {
+  for (const job of [ci.jobs.checks, release.jobs["generalized-tests"]]) {
+    assert.equal(job.steps.find((step) => step.uses?.startsWith("actions/checkout@")).with["fetch-depth"], 0);
+  }
+});
+
+test("Linux and Windows build versioned release hosts and consume the prepared blocker", () => {
+  for (const os of ["linux", "windows"]) {
+    const { env, jobs } = workflows["_os-" + os];
+    assert.equal(env.VERSION, "${{ inputs.version }}");
+    assert.equal(release.jobs[os].with.version, "${{ inputs.version }}");
+    const host = jobs.build.steps.find((step) => /linux-build app-lib|cargo build.*-p app-host/.test(step.run));
+    assert.ok(host.run.split(/linux-build app-lib|cargo build/)[0].includes('export ARDIA_RELEASE_VERSION="$VERSION"'));
+    for (const { steps } of Object.values(jobs)) {
+      for (const [index, step] of steps.entries()) {
+        if (step.run?.includes("fetch-engine.ps1")) assert.equal(step.env.GH_TOKEN, "${{ github.token }}");
+        if (!step.run?.includes("seed.mjs --check") && !step.run?.includes("windows-script.ps1 assemble")) continue;
+        const before = steps.slice(0, index);
+        assert.ok(before.some((step) => step.id === "ubo" && step.uses === "./.github/actions/ubo"));
+        assert.equal(step.env.UBO, "${{ steps.ubo.outputs.ext_dir }}");
+        if (os === "windows") assert.ok(step.run.includes("-UboDir $env:UBO"));
+        else assert.ok(before.some((step) => step.uses === "./.github/actions/ubo-seed"));
+      }
+    }
+  }
+  assert.ok(workflows["_os-linux"].jobs["package-and-sign"].steps.some((step) => step.run?.includes('seed.mjs --check --blocker "$UBO"')));
+});
+
+test("mobile and Arch jobs reference checked-in release inputs", () => {
+  const ios = workflows._mobile.jobs.ios.steps.find((step) => step.uses === "./.github/actions/rust-env");
+  assert.equal(ios.with.target, "aarch64-apple-ios-sim");
+  const android = "apps/android/scripts/androidRelease.ts";
+  assert.ok(existsSync(path(android)) && JSON.stringify(workflows["release-mobile"]).includes(android));
+  const arch = release.jobs.publish.steps.find((step) => step.run?.includes("/linux/arch/build-package.sh"));
+  const key = "scripts/linux/linux-update.pem";
+  assert.ok(existsSync(path(key)) && arch.run.includes('$PWD/' + key + ':/' + key + ':ro'));
+});
+
 test("one path classifier controls all CI lanes", () => {
   assert.deepEqual(Object.keys(ci.on), ["pull_request", "push"]);
   assert.deepEqual(ci.on.push.branches, ["main"]);
@@ -64,7 +102,10 @@ test("release gates only permit an explicit performance skip after all platform 
   assert.equal(inputs.skip_perf.default, false);
   const { publish, "perf-gate": perf } = release.jobs;
   assert.deepEqual(perf.needs, platforms);
-  assert.deepEqual(publish.needs, [...platforms, "perf-gate"]);
+  assert.deepEqual(publish.needs, ["generalized-tests", ...platforms, "perf-gate"]);
+  assert.equal(inputs.from_run.default, "");
+  assert.ok(publish.if.includes("needs.generalized-tests.result == 'success'"));
+  assert.ok(publish.if.includes("inputs.from_run != '' && !inputs.dry_run && needs.generalized-tests.outputs.tag_sha != ''"));
   for (const os of platforms) assert.ok(publish.if.includes("needs." + os + ".result == 'success'"));
   assert.match(publish.if, /needs.perf-gate.result == 'success' \|\| \(inputs.skip_perf && needs.perf-gate.result == 'skipped'\)/);
   for (const step of publish.steps.filter((step) => step.run?.includes("git push origin"))) assert.match(step.if, /!inputs.dry_run/);

@@ -9,7 +9,7 @@ import "../../lib/scratch-git.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const script = join(root, "scripts/dev/agent/film-android");
-const BLACKSMITH_RUNNER = "blacksmith-8vcpu-ubuntu-2404";
+const BLACKSMITH_RUNNER = "blacksmith-4vcpu-ubuntu-2404";
 
 function plan(t, scenario, ...options) {
   const dir = mkdtempSync(join(tmpdir(), "film-android-"));
@@ -127,7 +127,7 @@ test("the runner's half refuses any machine but a GitHub-hosted runner and chang
 });
 
 test("the CI machines that scripts/dev/agent/run starts are accepted", () => {
-  const label = readFileSync(join(root, ".github/workflows/agent-check.yml"), "utf8").match(/inputs\.runner == 'ubuntu' && '([^']+)'/)[1];
+  const label = readFileSync(join(root, ".github/workflows/maintenance.yml"), "utf8").match(/inputs\.runner == 'ubuntu' && '([^']+)'/)[1];
   assert.equal(label, BLACKSMITH_RUNNER);
   const name = `${label}-i3wurequz77uddtb`;
   const accepted = (env) => python("import json; print(json.dumps(film.on_a_throwaway_runner()))", env);

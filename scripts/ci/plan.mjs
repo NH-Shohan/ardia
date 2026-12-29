@@ -10,7 +10,7 @@ export function plan(files, { full = false, draft = false, main = false } = {}) 
   const desktop = shared || files.some((file) => !mobilePath.test(file) && !file.startsWith("plugins/cli/") && /^(crates|plugins|engine)\//.test(file) && !/^engine\/(ios|linux|windows|prebuilt)\//.test(file));
   const ready = full || !draft;
   const affected = (os) => ready && (desktop || touches(new RegExp(`^(packaging/${os}/|engine/(${os}/|prebuilt/${os}[-.])|\\.github/workflows/_os-${os}\\.yml$)`)));
-  const both = touches(/^(mobile\/|crates\/(mobile[^/]*|uniffi-bindgen|import-ffi)\/)/);
+  const both = full || touches(/^(mobile\/|scripts\/mobile\/|\.github\/workflows\/_mobile\.yml$|Cargo\.(toml|lock)$|rust-toolchain\.toml$|spec\/data\/(bangList\.json|tlds\.ts)$|crates\/(mobile[^/]*|uniffi-bindgen|import-ffi|omnibox|browsing|content-rules|crypto|flight-recorder|sync-core|sync-merge|sync-protocol|theme)\/)/);
   const ios = both || touches(/^apps\/ios\//);
   const android = both || touches(/^apps\/android\//);
   return {

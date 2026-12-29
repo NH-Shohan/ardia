@@ -809,7 +809,7 @@ test("each PR's events are judged on their own while one sweep reads all the PRs
   assert.deepEqual(doc.jobs.evaluate.concurrency, { group: "land-gate-pr-${{ github.event.pull_request.number }}", "cancel-in-progress": true });
   assert.deepEqual(doc.jobs.sweep.concurrency, { group: "land-gate-sweep", "cancel-in-progress": false });
   const release = fs.readFileSync(path.join(WORKFLOWS, "release.yml"), "utf8");
-  assert.deepEqual(YAML.parse(release).jobs.publish.needs, ["macos", "linux", "windows", "perf-gate"]);
+  assert.deepEqual(YAML.parse(release).jobs.publish.needs, ["generalized-tests", "macos", "linux", "windows", "perf-gate"]);
   assert.deepEqual(Object.entries(doc.jobs).filter(([, job]) => job.permissions.checks === "write").map(([name]) => name), ["evaluate", "sweep"]);
   assert.ok(doc.jobs.sweep["timeout-minutes"] * 60_000 > gate.PASS_LIMIT_MS);
   const clock = serveClock();
