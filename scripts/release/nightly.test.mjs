@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { testFolder } from "../lib/test-folder.mjs";
 import { PINS, historyWith, nextNightly, nightly, planScript } from "./nightly.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -25,7 +26,7 @@ const filesOf = (version) => [`Ardia-${version}.dmg`, `ardia-bin-${version.repla
 
 function world(changes = {}) {
   const w = {
-    main: MAIN, head: MAIN, mainVersion: V5, mainBuild: 171, published: [V4], pulls: [], runs: [], gpui: { id: 5, status: "completed", sha: MAIN },
+    main: MAIN, head: MAIN, mainVersion: V5, mainBuild: 171, published: [V4], pulls: [], runs: [], gpui: { id: 5, status: "completed", conclusion: "success", sha: MAIN },
     keys: "published", artifacts: [{ id: 900, expired: false }], jobs: [{ name: "build", conclusion: "success" }], plan: [{ status: 0, stdout: "", stderr: "" }],
     cask: V5, pins: V5, feed: V5, page: 200, bench: { user: "barreloflube", builds: 0, free: 66, load: 1.2, minutes: 500 }, bumpBody: "Closes #3", notesBody: "", writers: {}, onMain: "", items: {}, queued: 3, issue: "open", shallow: "false", hidden: [], deploys: [{ id: 70, status: "completed", conclusion: "success", sha: MAIN }], siteJob: "success", feeds: {},
     assets: { [V4]: filesOf(V4), [V5]: filesOf(V5) }, dirty: "", changedFiles: "", preflight: { status: 0, stderr: "" }, exits: {}, github: () => null, lane: { mode: "normal" }, ...changes,
@@ -58,7 +59,7 @@ function world(changes = {}) {
     const item = /\/issues\/(\d+) /.exec(line)?.[1];
     if (item) return w.items[item] ? lines([{ title: "A fix", state: "open", pull: true, merged: false, ...w.items[item] }]) : { status: 1, stdout: "", stderr: "gh: Not Found (HTTP 404)" };
     if (line.includes("workflows/release.yml/runs")) return lines(w.runs);
-    if (line.includes("workflows/ci.yml/runs")) return lines([w.gpui]);
+    if (line.includes("workflows/ci.yml/runs")) return lines(w.gpui ? [w.gpui] : []);
     if (line.includes("/artifacts?name=macos-arm64")) return lines(w.artifacts);
     if (line.includes("/jobs?")) return lines(w.jobs);
     if (line.includes("homebrew-tap")) return lines([{ content: Buffer.from(`cask "ardia@nightly" do\n  version "${w.cask}"\nend\n`).toString("base64") }]);
@@ -166,7 +167,9 @@ const STATES = {
   "preflight.mjs refuses the bump": [{ ...fresh, files: {}, preflight: { status: 1, stderr: "FAIL  the build number (170) must be above" } }, 1, /blocked +notes and bump +FAIL {2}the build number/],
   "the bump PR can be opened": [{ ...fresh, files: {} }, 0, /next +bump PR/],
   "the bump PR is open": [{ ...fresh, pulls: [{ number: 12, ref: `release/prep-${V5}` }] }, 75, /waiting +bump PR +PR #12/],
-  "main's CI run is going": [{ gpui: { id: 5, status: "in_progress", sha: OLD } }, 75, /waiting +main's checks +main's CI run for bbbbbbbbbb hasn't finished\. A merge that changes the app starts this wait again.*\n.*\nRun: scripts\/dev\/agent\/ci-status --run 5 --wait/],
+  "main's CI run is going": [{ gpui: { id: 5, status: "in_progress", conclusion: null, sha: OLD } }, 75, /waiting +main's checks +main's CI run for bbbbbbbbbb hasn't finished\. A merge that changes the app starts this wait again.*\n.*\nRun: scripts\/dev\/agent\/ci-status --run 5 --wait/],
+  "main's CI failed": [{ gpui: { id: 5, status: "completed", conclusion: "failure", sha: MAIN }, jobs: [{ name: "checks", conclusion: "failure" }] }, 1, /blocked +main's checks +run 5 ended failure: checks \(failure\)/],
+  "main's CI is missing": [{ gpui: null }, 75, /waiting +main's checks +main's CI hasn't started for aaaaaaaaaa yet/],
   "other checks are running": [{ plan: redPlan(`the port commit ${MAIN} still has checks running: in_progress null kani;`) }, 75, /waiting +main's checks .*kani/],
   "a check failed": [{ plan: redPlan(`the port commit ${MAIN} has failed checks: completed failure lint;`) }, 1, /blocked +main's checks .*failure lint/],
   "the checkout isn't at main": [{ head: OLD }, 1, /blocked +main's checks[\s\S]*Run: git checkout --detach a{40}/],
@@ -471,15 +474,60 @@ test("the plugin history gains one row and keeps the file's layout", () => {
 
 test("release.yml still names its runs the way this command finds them", () => {
   const name = /^run-name: (.*)$/m.exec(repoFile(".github/workflows/release.yml"))[1];
-  assert.equal(name, "Release ${{ inputs.version }}${{ inputs.dry_run && ' (dry run)' || '' }}");
+  assert.match(name, /SignPath Windows/);
+  assert.match(name, /Release \{0\}\{1\}/);
   assert.match(repoFile(".github/workflows/deploy.yml"), /\n  site:\n/);
+});
+
+test("a newer successful SignPath dry run does not mask the release candidate", async () => {
+  const { run } = world({ runs: [dryRun({ id: 99, title: `SignPath Windows ${V5} (test-signing)` }), dryRun()], files: { [GATE]: passed() } });
+  const result = await run();
+  assert.equal(result.code, 0, result.text);
+  assert.match(result.text, /next +publish[\s\S]*inputs\[from_run\]=77/);
 });
 
 test("nightly runs the same preflight and promotion checks as release.yml", () => {
   const script = planScript(repoFile(".github/workflows/release.yml"));
   assert.match(script, /^set -euo pipefail\n/);
   assert.match(script, /node scripts\/release\/preflight\.mjs "\$VERSION" --github --mode "\$mode"/);
-  assert.match(script, /if \[\[ -n "\$FROM_RUN" \]\]; then\n  scripts\/release\/promote-source\.sh "\$GITHUB_OUTPUT"/);
+  assert.match(script, /scripts\/release\/promote-source\.sh "\$tmp_out"/);
+  assert.match(script, /workflows\/ci\.yml\/runs\?branch=main&event=push&head_sha=\$target_sha/);
   assert.doesNotMatch(script, /\$\{\{/);
   assert.equal(spawnSync("bash", ["-n"], { input: script }).status, 0);
+
+  const dir = testFolder("release-plan-");
+  const bin = join(dir, "bin");
+  const scriptsDir = join(dir, "scripts/release");
+  const outFile = join(dir, "github-output");
+  spawnSync("mkdir", ["-p", bin, scriptsDir]);
+  writeFileSync(join(scriptsDir, "preflight.mjs"), "process.exitCode = 0;\n");
+  writeFileSync(join(scriptsDir, "promote-source.sh"), '#!/usr/bin/env bash\necho "tag_sha=$PROMOTED_SHA" > "$1"\n');
+  chmodSync(join(scriptsDir, "promote-source.sh"), 0o755);
+  writeFileSync(join(bin, "gh"), '#!/usr/bin/env bash\necho "$*" >> "$GH_LOG"\nprintf "%s\\n" "$GH_REPLY"\n');
+  chmodSync(join(bin, "gh"), 0o755);
+  const runPlan = (reply, extraEnv = {}) => {
+    writeFileSync(outFile, "");
+    const logFile = join(dir, "gh.log");
+    writeFileSync(logFile, "");
+    const res = spawnSync("bash", ["-c", script], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, VERSION: V5, DRY_RUN: "true", FROM_RUN: "", GITHUB_REPOSITORY: "ardia-browser/ardia", GITHUB_SHA: MAIN, GITHUB_OUTPUT: outFile, GH_LOG: logFile, GH_REPLY: reply, ...extraEnv },
+    });
+    return { ...res, log: readFileSync(logFile, "utf8"), out: readFileSync(outFile, "utf8") };
+  };
+  assert.equal(runPlan("12\tcompleted\tsuccess").status, 0);
+  const failed = runPlan("12\tcompleted\tfailure");
+  assert.equal(failed.status, 1);
+  assert.match(failed.stdout, /main's CI failed for .*run 12: failure/);
+  const pending = runPlan("13\tin_progress\t");
+  assert.equal(pending.status, 1);
+  assert.match(pending.stdout, /still has checks running \(run 13: in_progress\)/);
+  const missing = runPlan("");
+  assert.equal(missing.status, 1);
+  assert.match(missing.stdout, /hasn't run for .* yet/);
+  const promoted = runPlan("14\tcompleted\tsuccess", { DRY_RUN: "false", FROM_RUN: "77", PROMOTED_SHA: OLD });
+  assert.equal(promoted.status, 0, promoted.stdout + promoted.stderr);
+  assert.match(promoted.log, new RegExp(`head_sha=${OLD}`));
+  assert.match(promoted.out, new RegExp(`tag_sha=${OLD}`));
 });

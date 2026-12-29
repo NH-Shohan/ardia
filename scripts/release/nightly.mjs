@@ -216,8 +216,10 @@ async function survey(io, wanted, issue, checked) {
     if (local("git", "rev-parse", "HEAD") !== main) return end(name, "blocked", "the checks read this checkout, which isn't at main's newest commit", { run: ["git", "checkout", "--detach", main] });
     if (local("git", "status", "--porcelain", "--untracked-files=no")) return end(name, "blocked", "the checks read this checkout, which has uncommitted changes: use a clean one");
     if (local("git", "rev-parse", "--is-shallow-repository") === "true") return end(name, "blocked", "the checks need the whole history, and this checkout is shallow", { run: ["git", "fetch", "--unshallow", "origin"] });
-    const [ci] = from ? [] : await github(`${API}/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1`, ".workflow_runs[] | {id, status, sha: .head_sha}");
+    const [ci] = from ? [] : await github(`${API}/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1`, ".workflow_runs[] | {id, status, conclusion, sha: .head_sha}");
     if (ci && live(ci)) return end(name, "waiting", `main's CI run for ${ci.sha.slice(0, 10)} hasn't finished. A merge that changes the app starts this wait again, so hold merges`, watch(ci));
+    if (!from && (!ci || ci.sha !== main)) return end(name, "waiting", `main's CI hasn't started for ${main.slice(0, 10)} yet`);
+    if (!from && ci.conclusion !== "success") return failedRun(name, ci);
     const script = planScript(io.readFile(".github/workflows/release.yml"));
     const env = { VERSION: version, DRY_RUN: String(!from), FROM_RUN: String(from), GITHUB_REPOSITORY: REPO, GITHUB_SHA: main };
     const problem = await retried(() => {

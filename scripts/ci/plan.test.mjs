@@ -1,11 +1,19 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { changedFiles, plan } from "./plan.mjs";
 import "../lib/scratch-git.mjs";
+
+const root = fileURLToPath(new URL("../..", import.meta.url));
+const mobileRootCrates = (() => {
+  const source = readFileSync(join(root, "scripts/ci/mobile-lock-hash.py"), "utf8");
+  const block = /MOBILE_ROOT_CRATES\s*=\s*\(([\s\S]*?)\)/.exec(source)?.[1] ?? "";
+  return [...block.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+})();
 
 const lanes = (files, options) => {
   const result = plan(files, options);
@@ -22,11 +30,21 @@ for (const [files, expected] of [
   [["apps/site/server/feedback.ts", "apps/docs/a", "apps/bot/a", "apps/dashboard/a", "apps/vault/a", "infra/lib.sh", "integrations/raycast/a"], ["web"]],
   [["spec/data/tlds.ts", "spec/data/bangList.json"], [...desktop, "mobile", "web"]],
   [["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"], [...desktop, "mobile"]],
-  [["omnibox", "browsing", "content-rules", "crypto", "flight-recorder", "sync-core", "sync-merge", "sync-protocol", "theme"].map((name) => `crates/${name}/src/lib.rs`), [...desktop, "mobile"]],
+  [["omnibox", "browsing", "content-rules", "crypto", "engine-ffi", "flight-recorder", "import-core", "sync-core", "sync-merge", "sync-protocol", "theme"].map((name) => `crates/${name}/src/lib.rs`), [...desktop, "mobile"]],
   [[".github/workflows/_mobile.yml", "scripts/mobile/build-core.sh", "crates/uniffi-bindgen/src/main.rs", "mobile/core/a", "mobile/shared/a", "crates/mobile-ux/src/lib.rs", "crates/import-ffi/src/lib.rs", "apps/android/a", "apps/ios/a"], ["mobile"]],
 ]) {
   for (const file of files) test(file, () => assert.deepEqual(lanes([file]), expected));
 }
+
+test("every crate in MOBILE_ROOT_CRATES selects both iOS and Android", () => {
+  assert.ok(mobileRootCrates.length > 0);
+  for (const crate of mobileRootCrates) {
+    const result = plan([`crates/${crate}/src/lib.rs`]);
+    assert.equal(result.mobile, true, crate);
+    assert.equal(result.ios, true, crate);
+    assert.equal(result.android, true, crate);
+  }
+});
 
 test("CLI builds cover all native targets without compiling the desktop", () => {
   const files = ["plugins/cli/ts/src/a.ts"];

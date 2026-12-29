@@ -1,5 +1,5 @@
 name: Release
-run-name: Release ${{ inputs.version }}${{ inputs.dry_run && ' (dry run)' || '' }}
+run-name: ${{ inputs.windows_signpath && format('SignPath Windows {0} ({1})', inputs.version || 'main', inputs.signing_policy) || format('Release {0}{1}', inputs.version, inputs.dry_run && ' (dry run)' || '') }}
 
 on:
   workflow_dispatch:
@@ -93,8 +93,29 @@ jobs:
           mode=release
           if [[ "$DRY_RUN" == true ]]; then mode=dry-run; fi
           node scripts/release/preflight.mjs "$VERSION" --github --mode "$mode"
+          target_sha="$GITHUB_SHA"
           if [[ -n "$FROM_RUN" ]]; then
-            scripts/release/promote-source.sh "$GITHUB_OUTPUT"
+            tmp_out=$(mktemp)
+            trap 'rm -f "$tmp_out"' EXIT
+            scripts/release/promote-source.sh "$tmp_out"
+            target_sha=$(sed -n 's/^tag_sha=//p' "$tmp_out")
+            if [[ -n "${GITHUB_OUTPUT:-}" ]]; then cat "$tmp_out" >> "$GITHUB_OUTPUT"; fi
+          fi
+          ci_info=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$target_sha&per_page=20" \
+            --jq '.workflow_runs[0] | if . then [(.id | tostring), (.status // ""), (.conclusion // "")] | join("\t") else "" end' 2>&1) \
+            || { echo "::error::couldn't read main's CI for $target_sha: $ci_info"; exit 1; }
+          if [[ -z "$ci_info" ]]; then
+            echo "::error::main's CI hasn't run for $target_sha yet"
+            exit 1
+          fi
+          IFS=$'\t' read -r ci_id ci_status ci_conclusion <<<"$ci_info"
+          if [[ "$ci_status" != completed ]]; then
+            echo "::error::main's CI for $target_sha still has checks running (run $ci_id: $ci_status)"
+            exit 1
+          fi
+          if [[ "$ci_conclusion" != success ]]; then
+            echo "::error::main's CI failed for $target_sha (run $ci_id: $ci_conclusion)"
+            exit 1
           fi
       - uses: ./.github/actions/rust-env
         id: rust
