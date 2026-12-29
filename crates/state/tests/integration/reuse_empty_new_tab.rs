@@ -119,6 +119,30 @@ fn an_empty_tab_opened_inside_a_folder_is_reused() {
 }
 
 #[test]
+fn an_empty_tab_in_another_folder_is_left_alone() {
+    let (mut w, window, page) = world(true);
+    let below = w.open_tab(&window, "https://below.test/");
+    let outside = w.open_tab(&window, "https://outside.test/");
+    w.act(Action::GroupTabs {
+        tabs: vec![page.clone(), below],
+        name: "Folder".into(),
+        pinned: false,
+    });
+    w.set_setting("newTabPosition", NewTabPosition::NextToCurrent);
+    w.act(Action::ActivateTab { tab: page });
+    let filed = press(&mut w, &window);
+    assert!(w.state.group_of(filed.as_str()).is_some());
+    w.act(Action::ActivateTab {
+        tab: outside.clone(),
+    });
+    let loose = press(&mut w, &window);
+    assert_ne!(loose, filed);
+    assert!(w.state.group_of(loose.as_str()).is_none());
+    w.act(Action::ActivateTab { tab: outside });
+    assert_eq!(press(&mut w, &window), loose);
+}
+
+#[test]
 fn each_window_and_profile_keeps_its_own_empty_tab() {
     let (mut w, first, _) = world(true);
     let blank = press(&mut w, &first);
@@ -135,7 +159,7 @@ fn each_window_and_profile_keeps_its_own_empty_tab() {
 
 #[test]
 fn only_a_plain_new_tab_command_reuses_the_empty_tab() {
-    let (mut w, window, _) = world(true);
+    let (mut w, window, page) = world(true);
     let blank = press(&mut w, &window);
     let asked = [
         NewTab::default(),
@@ -145,6 +169,14 @@ fn only_a_plain_new_tab_command_reuses_the_empty_tab() {
         },
         NewTab {
             background: true,
+            ..NewTab::by_command()
+        },
+        NewTab {
+            opener: Some(page),
+            ..NewTab::by_command()
+        },
+        NewTab {
+            index: Some(0),
             ..NewTab::by_command()
         },
     ];

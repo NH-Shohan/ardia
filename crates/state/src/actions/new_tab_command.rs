@@ -20,13 +20,12 @@ impl NewTab {
 
 impl NewTab {
     fn is_plain_command(&self) -> bool {
-        self.source == NewTabSource::NewTabCommand
-            && !self.background
-            && self.url.is_none()
-            && self.snapshot.is_none()
-            && self.pin.is_none()
-            && self.group.is_none()
-            && self.container.is_none()
+        *self
+            == NewTab {
+                profile: self.profile.clone(),
+                require_profile: self.require_profile.clone(),
+                ..NewTab::by_command()
+            }
     }
 }
 
@@ -43,16 +42,18 @@ impl Tx<'_> {
         {
             return None;
         }
+        let shown = window.active_tab_ids.get(profile);
+        let folder = |id: &TabId| self.s.group_of(id.as_str()).map(|g| &g.id);
+        let here = shown.and_then(folder);
         let empty = |id: &&TabId| {
             self.s.tabs.get(*id).is_some_and(|tab| {
                 tab.profile_id == *profile
                     && tab.container_id.is_none()
                     && self.s.is_empty_card_tab(tab)
             }) && !self.s.in_pinned_container(id.as_str())
+                && folder(id).is_none_or(|folder| Some(folder) == here)
         };
-        window
-            .active_tab_ids
-            .get(profile)
+        shown
             .filter(empty)
             .or_else(|| window.tab_ids.iter().find(empty))
             .cloned()

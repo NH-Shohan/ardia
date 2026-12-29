@@ -57,6 +57,18 @@ fn escape_after_repeated_presses_still_returns_to_the_page(cx: &mut TestAppConte
     assert_eq!(browser.tab_count(), count);
 }
 
+#[gpui::test]
+fn a_repeated_press_keeps_the_typed_text(cx: &mut TestAppContext) {
+    let browser = open_with_reuse(cx, true);
+    press_new_tab(&browser, cx);
+    browser.typed(cx, "birch");
+    press_new_tab(&browser, cx);
+    assert_eq!(
+        browser.view(cx, |view| view.panel().typed().to_owned()),
+        "birch"
+    );
+}
+
 #[test]
 fn the_toggle_shows_only_while_new_tab_opens_the_page() {
     let row = rows::find("tabs.reuseEmptyNewTab").expect("the row");
