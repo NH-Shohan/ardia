@@ -409,21 +409,26 @@ test("a loaded copy is handed over although its new title can't be read, within 
 });
 
 test("a page that moves on while its title is read doesn't mix two addresses in the answer", async () => {
-  const done = await cloneLoading(() => "https://mail.test/login", {
+  const url = "https://mail.test/login";
+  const done = await cloneLoading(() => url, {
     listing: (listed, state) => {
-      if (listed === 2) (state.pages.get(COPY) as { url: string }).url = "https://mail.test/";
+      if (listed === 2) (state.pages.get(COPY) as { url: string }).url = CLONED.url;
       return undefined;
     },
+    copyInfo: () => ({ url: CLONED.url, title: "Mail" }),
   });
-  expect(done.data).toMatchObject({ url: "https://mail.test/login", redirected: true });
-  expect(done.notice).toContain("to https://mail.test/login");
+  expect(done.data).toMatchObject({ url, title: "", redirected: true });
+  expect(done.notice).toContain(`to ${url}`);
 });
 
 test("a later listing for another address leaves the clone title empty", async () => {
-  const done = await cloneLoading(() => "https://mail.test/login", {
-    copyInfo: (listed) => (listed === 1 ? { url: "https://mail.test/login", title: "Sign in" } : { url: "https://mail.test/inbox", title: "Inbox" }),
-  });
-  expect(done.data).toMatchObject({ url: "https://mail.test/login", title: "", redirected: true });
+  const url = "https://mail.test/login?next=%2F#form";
+  for (const later of ["https://mail.test/inbox", "https://mail.test/login?next=%2Finbox#form", "https://mail.test/login?next=%2F#help"]) {
+    const done = await cloneLoading(() => url, {
+      copyInfo: (listed) => (listed === 1 ? { url, title: "Sign in" } : { url: later, title: "Inbox" }),
+    });
+    expect(done.data).toMatchObject({ url, title: "", redirected: true });
+  }
 });
 
 test("a title that can't be read isn't replaced by the one the first page had", async () => {
